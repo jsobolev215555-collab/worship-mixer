@@ -1,0 +1,23 @@
+.DS_Store
+node_modules/
+
+# личные данные (сет-листы, библиотека, настройки)
+server/data/*.json
+server/data/*.log
+
+# тяжёлые локальные зависимости и модели
+tools/.venv/
+tools/models/
+tools/.bin/
+tools/hf/
+tools/training/
+
+# медиа
+*.wav
+*.mp3
+*.m4a
+*.aif
+*.aiff
+*.flac
+*.ogg
+*.asd
