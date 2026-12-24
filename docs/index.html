@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Worship Mixer — текст и аккорды</title>
+<meta name="theme-color" content="#0b1016">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23f59e0b'/><text x='32' y='42' font-size='26' font-family='sans-serif' font-weight='bold' text-anchor='middle' fill='%23120c02'>WM</text></svg>">
+<style>
+:root{--bg:#0b1016;--bg2:#131c26;--line:#243141;--text:#e8eef6;--dim:#8ba0b8;--accent:#f59e0b;--ok:#22c55e}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-weight:800;font-size:15px;letter-spacing:.3px}
+.brand span{color:var(--accent)}
+.spacer{flex:1}
+button{font:inherit;color:var(--text);background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer}
+button:active{background:var(--accent);color:#1a1205}
+button.on{background:var(--accent);border-color:var(--accent);color:#1a1205}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+.bar input[type=number]{width:60px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px;font:inherit;text-align:center}
+.bar select{background:var(--bg2);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:8px;font:inherit}
+.bar label{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--dim)}
+.play{width:56px;height:46px;font-size:18px;font-weight:700}
+main{flex:1;min-height:0;position:relative}
+#stage{height:100%;overflow-y:auto;padding:0 14px;scroll-behavior:auto}
+#text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;line-height:1.9;white-space:pre;padding-bottom:70vh}
+#text.multicol{display:flex;gap:26px;align-items:flex-start}
+.col{flex:1 1 0;min-width:0;overflow-x:auto}
+.line{white-space:pre}
+.line.chord{color:var(--accent);font-weight:700}
+.line.section{color:var(--dim);font-weight:700}
+.line.now{background:rgba(245,158,11,.09);border-radius:6px}
+.count{position:fixed;inset:0;display:grid;place-items:center;background:rgba(4,8,12,.88);z-index:50;font-size:clamp(140px,42vw,520px);font-weight:800;color:var(--accent);line-height:1}
+.count.hidden{display:none}
+.panel{position:fixed;inset:0;background:var(--bg);z-index:60;display:flex;flex-direction:column;padding:12px;gap:10px;overflow:auto}
+.panel.hidden{display:none}
+.panel h2{margin:0;font-size:18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+textarea{width:100%;min-height:180px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:10px;font:inherit}
+.lib{display:flex;flex-direction:column;gap:6px}
+.lib-item{display:flex;gap:8px;align-items:center;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.lib-item .t{flex:1;cursor:pointer}
+.lib-item .x{background:none;border:0;color:var(--dim);font-size:16px;cursor:pointer}
+.hint{color:var(--dim);font-size:13px;line-height:1.5}
+.hint a{color:var(--accent)}
+@media(max-width:500px){#text{font-size:15px}.play{width:48px;height:42px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Worship <span>Mixer</span></div>
+  <span class="hint" id="songName">—</span>
+  <div class="spacer"></div>
+  <button id="btnLib">Песни</button>
+  <button id="btnImport">Вставить текст</button>
+</header>
+
+<div class="bar">
+  <button class="play" id="btnPlay">▶</button>
+  <input id="bpm" type="number" min="20" max="300" value="80" aria-label="BPM"><span class="hint">BPM</span>
+  <button id="btnTap">TAP</button>
+  <button id="btnMetro" class="on" aria-label="Метроном">🔔</button>
+  <select id="key" aria-label="Тональность"></select>
+  <select id="cols" aria-label="Колонки"><option value="1" selected>1 колонка</option><option value="2">2 колонки</option><option value="3">3 колонки</option></select>
+  <button id="fMinus" aria-label="Меньше шрифт">A−</button>
+  <button id="fPlus" aria-label="Больше шрифт">A+</button>
+  <label><input type="checkbox" id="optScroll" checked> листать</label>
+  <select id="sig" aria-label="Размер"><option>4/4</option><option>3/4</option><option>2/4</option><option>6/8</option><option>5/4</option></select>
+  <select id="countIn" aria-label="Пустых тактов"><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
+</div>
+
+<main>
+  <div id="stage"><div id="text"></div></div>
+</main>
+
+<div class="count hidden" id="count">3</div>
+
+<div class="panel hidden" id="libPanel">
+  <div class="row"><h2>Мои песни</h2><div class="spacer"></div><button id="btnCloseLib">Закрыть</button></div>
+  <div class="lib" id="libList"></div>
+  <div class="row"><button id="btnAddSong">Добавить текст</button></div>
+</div>
+
+<div class="panel hidden" id="importPanel">
+  <div class="row"><h2>Текст и аккорды</h2><div class="spacer"></div><button id="btnCloseImport">Закрыть</button></div>
+  <p class="hint">Вставьте текст песни с аккордами (как на holychords): аккорды отдельной строкой над словами. Строки с одними аккордами подсветятся.</p>
+  <textarea id="importText" placeholder="Куплет 1&#10;Dm        Bbmaj7&#10;Бог завета, Ты Един"></textarea>
+  <div class="row">
+    <button id="btnSaveSong">Сохранить песню</button>
+    <button id="btnOpenHc">Открыть holychords.pro</button>
+  </div>
+  <p class="hint">Всё хранится только в этом браузере (localStorage). Интернет не нужен — файл работает офлайн.</p>
+</div>
+
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+
+const KEY_SHARP = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const PITCH = {C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11};
+
+let text = '';
+let lines = [];
+let font = 17;
+let cols = 1;
+let playing = false;
+let scrollOn = true;
+let bpm = 80;
+let metroOn = true;
+let shift = 0;           // транспонирование
+let rafId = 0;
+let lastTs = 0;
+let scrollY = 0;
+let audioCtx = null;
+let metroTimer = null;
+let nextWall = 0;
+let clickIndex = 0;
+let beatMs = 750;
+let perBar = 4;
+let countEndWall = 0;
+let counting = false;
+
+/* ---------- хранение ---------- */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('wm.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('wm.' + k, JSON.stringify(v)); } catch {} },
+};
+
+/* ---------- аккорды ---------- */
+function isChordLine(s) {
+  if (!s || /[а-яё]/i.test(s)) return false;
+  const t = s.trim().split(/\s+/).filter(Boolean);
+  if (!t.length) return false;
+  return t.filter((x) => /^[A-H][#b]?[a-zA-Z0-9]*(\/[A-H][#b]?)?$/.test(x)).length / t.length >= 0.6;
+}
+function transposeToken(tok) {
+  if (!shift) return tok;
+  return tok.replace(/[A-H][#b]?/g, (n) => {
+    const p = PITCH[n];
+    if (p === undefined) return n;
+    return KEY_SHARP[((p + shift) % 12 + 12) % 12];
+  });
+}
+function songRoot() {
+  for (const l of text.split('\n')) {
+    if (isChordLine(l)) {
+      const m = l.trim().match(/^([A-H][#b]?)/);
+      if (m) return m[1];
+    }
+  }
+  return '';
+}
+
+/* ---------- отрисовка ---------- */
+function render() {
+  const box = $('#text');
+  box.innerHTML = '';
+  const arr = [];
+  text.split('\n').forEach((raw) => {
+    const el = document.createElement('div');
+    el.className = 'line';
+    const t = raw.trim();
+    if (!t) { el.innerHTML = '&nbsp;'; }
+    else if (isChordLine(t)) { el.classList.add('chord'); el.textContent = shift ? raw.replace(/\S+/g, (tok) => transposeToken(tok)) : raw; }
+    else if (/:$/.test(t) && t.length < 40) { el.classList.add('section'); el.textContent = raw; }
+    else el.textContent = raw;
+    arr.push(el);
+  });
+  if (cols > 1) {
+    box.classList.add('multicol');
+    const columns = Array.from({ length: cols }, () => { const c = document.createElement('div'); c.className = 'col'; return c; });
+    const per = Math.ceil(arr.length / cols);
+    arr.forEach((el, i) => columns[Math.min(cols - 1, Math.floor(i / per))].appendChild(el));
+    columns.forEach((c) => box.appendChild(c));
+  } else {
+    box.classList.remove('multicol');
+    arr.forEach((el) => box.appendChild(el));
+  }
+  lines = arr;
+  box.style.fontSize = font + 'px';
+  $('#stage').scrollTop = 0;
+  scrollY = 0;
+}
+
+/* ---------- метроном ---------- */
+function ctx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function click(when, accent) {
+  const c = ctx();
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = accent ? 'triangle' : 'sine';
+  o.frequency.value = accent ? 1560 : 760;
+  const peak = accent ? 0.9 : 0.22;
+  const len = accent ? 0.1 : 0.045;
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.exponentialRampToValueAtTime(peak, when + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + len);
+  o.connect(g); g.connect(c.destination);
+  o.start(when); o.stop(when + len + 0.02);
+}
+function stopMetro() {
+  if (metroTimer) clearInterval(metroTimer);
+  metroTimer = null;
+  counting = false;
+  $('#count').classList.add('hidden');
+}
+function startMetro(countBars) {
+  stopMetro();
+  const c = ctx();
+  beatMs = 60000 / bpm;
+  perBar = parseFloat($('#sig').value) * 4 / parseFloat($('#sig').value.split('/')[1]) || 4;
+  perBar = Math.max(1, Math.round(perBar));
+  const start = c.currentTime + 0.12;
+  countEndWall = Date.now() + countBars * perBar * beatMs;
+  counting = countBars > 0;
+  nextWall = Date.now();
+  clickIndex = 0;
+  const startWall = Date.now() - (start - c.currentTime) * 1000;
+  nextWall = startWall;
+  metroTimer = setInterval(() => {
+    const nowW = Date.now();
+    while (nextWall < nowW + 150) {
+      const when = c.currentTime + (nextWall - nowW) / 1000;
+      click(Math.max(when, c.currentTime), clickIndex % perBar === 0);
+      clickIndex += 1;
+      nextWall += beatMs;
+    }
+    if (counting) {
+      const left = Math.ceil((countEndWall - nowW) / (beatMs * perBar));
+      if (left > 0) { const el = $('#count'); el.textContent = String(left); el.classList.remove('hidden'); }
+      else { counting = false; $('#count').classList.add('hidden'); }
+    }
+  }, 25);
+}
+
+/* ---------- прокрутка ---------- */
+function scrollSpeed() {
+  const stage = $('#stage');
+  const lineEl = lines[0];
+  const lh = lineEl ? lineEl.getBoundingClientRect().height : 32;
+  return (lh * bpm) / (60 * perBar);
+}
+function tick(ts) {
+  if (!playing) return;
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(0.1, (ts - lastTs) / 1000);
+  lastTs = ts;
+  if (scrollOn) {
+    const stage = $('#stage');
+    stage.scrollTop += scrollSpeed() * dt;
+    if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 2) { stopAll(); return; }
+  }
+  rafId = requestAnimationFrame(tick);
+}
+function startPlaying() {
+  if (playing) return;
+  const bars = Number($('#countIn').value) || 0;
+  ctx();
+  playing = true;
+  lastTs = 0;
+  $('#btnPlay').textContent = '⏸';
+  if (metroOn) startMetro(bars);
+  rafId = requestAnimationFrame(tick);
+}
+function stopAll() {
+  playing = false;
+  $('#btnPlay').textContent = '▶';
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = 0;
+  stopMetro();
+}
+
+/* ---------- песни ---------- */
+function lib() { return LS.get('songs', []); }
+function saveLib(items) { LS.set('songs', items); renderLib(); }
+function renderLib() {
+  const box = $('#libList');
+  box.innerHTML = '';
+  const items = lib();
+  if (!items.length) { box.innerHTML = '<div class="hint">Пока пусто — нажмите «Добавить текст».</div>'; return; }
+  items.forEach((song, i) => {
+    const row = document.createElement('div');
+    row.className = 'lib-item';
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = song.title || 'Песня ' + (i + 1);
+    t.onclick = () => { loadSong(song); closePanels(); };
+    const x = document.createElement('button');
+    x.className = 'x';
+    x.textContent = '✕';
+    x.onclick = () => { items.splice(i, 1); saveLib(items); };
+    row.append(t, x);
+    box.appendChild(row);
+  });
+}
+function loadSong(song) {
+  text = song.text || '';
+  $('#songName').textContent = song.title || '';
+  LS.set('current', song);
+  render();
+}
+function closePanels() { $('#libPanel').classList.add('hidden'); $('#importPanel').classList.add('hidden'); }
+
+/* ---------- события ---------- */
+function init() {
+  font = LS.get('font', 17);
+  cols = LS.get('cols', 1);
+  bpm = LS.get('bpm', 80);
+  metroOn = LS.get('metro', true);
+  scrollOn = LS.get('scroll', true);
+  $('#bpm').value = bpm;
+  $('#cols').value = String(cols);
+  $('#optScroll').checked = scrollOn;
+  $('#btnMetro').classList.toggle('on', metroOn);
+
+  KEY_SHARP.forEach((n) => { const o = document.createElement('option'); o.value = n; o.textContent = n; $('#key').appendChild(o); });
+
+  const saved = LS.get('current', null);
+  if (saved && saved.text) { text = saved.text; $('#songName').textContent = saved.title || ''; }
+  else text = 'Куплет 1\nDm        Bbmaj7\nБог завета, Ты Един\n';
+  render();
+  renderLib();
+
+  $('#btnPlay').onclick = () => { if (playing) stopAll(); else startPlaying(); };
+  $('#btnMetro').onclick = () => { metroOn = !metroOn; $('#btnMetro').classList.toggle('on', metroOn); LS.set('metro', metroOn); };
+  $('#optScroll').onchange = () => { scrollOn = $('#optScroll').checked; LS.set('scroll', scrollOn); };
+  $('#bpm').onchange = () => { bpm = Math.max(20, Math.min(300, Number($('#bpm').value) || 80)); LS.set('bpm', bpm); };
+  $('#btnTap').onclick = () => {
+    const now = performance.now();
+    tapTimes.push(now);
+    if (tapTimes.length > 4) tapTimes.shift();
+    if (tapTimes.length >= 2) {
+      const diffs = tapTimes.slice(1).map((t, i) => t - tapTimes[i]);
+      const avg = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      bpm = Math.round(60000 / avg);
+      if (bpm >= 20 && bpm <= 300) { $('#bpm').value = bpm; LS.set('bpm', bpm); }
+    }
+  };
+  $('#fMinus').onclick = () => { font = Math.max(9, font - 1); LS.set('font', font); $('#text').style.fontSize = font + 'px'; };
+  $('#fPlus').onclick = () => { font = Math.min(40, font + 1); LS.set('font', font); $('#text').style.fontSize = font + 'px'; };
+  $('#cols').onchange = () => { cols = Number($('#cols').value) || 1; LS.set('cols', cols); render(); };
+  $('#key').onchange = () => {
+    const root = songRoot();
+    const from = PITCH[root]; const to = PITCH[$('#key').value];
+    if (from === undefined || to === undefined) return;
+    let s = (to - from + 12) % 12; if (s > 6) s -= 12;
+    shift = s; render();
+  };
+  $('#btnLib').onclick = () => { renderLib(); $('#libPanel').classList.remove('hidden'); };
+  $('#btnCloseLib').onclick = closePanels;
+  $('#btnImport').onclick = () => { $('#importText').value = text; $('#importPanel').classList.remove('hidden'); };
+  $('#btnCloseImport').onclick = closePanels;
+  $('#btnAddSong').onclick = () => { $('#importText').value = ''; $('#importPanel').classList.remove('hidden'); };
+  $('#btnSaveSong').onclick = () => {
+    const t = $('#importText').value.trim();
+    if (!t) return;
+    const title = (prompt('Название песни') || '').trim() || 'Песня ' + (lib().length + 1);
+    const items = lib();
+    items.unshift({ title, text: t });
+    saveLib(items);
+    loadSong({ title, text: t });
+    closePanels();
+  };
+  $('#btnOpenHc').onclick = () => window.open('https://holychords.pro/', '_blank');
+  window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest('input,textarea,select')) { e.preventDefault(); $('#btnPlay').click(); } });
+}
+const tapTimes = [];
+init();
+</script>
+</body>
+</html>
