@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#080b10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Worship Mixer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=73">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">WM</div>
+    <div class="brand-text">
+      <div class="brand-title">Worship Mixer</div>
+      <div class="brand-sub" id="songName">—</div>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">подключение…</span></div>
+    <span class="ro-badge hidden" id="readonlyBadge">ПРОСМОТР</span>
+  </div>
+
+  <div class="transport">
+    <button class="tbtn" id="btnPlay" aria-label="Играть">▶</button>
+    <button class="tbtn" id="btnStop" aria-label="Стоп">■</button>
+    <div class="tempo">
+      <input id="tempoInput" type="number" min="20" max="300" step="1" value="120" inputmode="numeric" aria-label="Темп">
+      <span>BPM</span>
+    </div>
+  </div>
+
+  <div class="master">
+    <span class="master-label">MASTER</span>
+    <input id="masterVol" class="hslider" type="range" min="0" max="100" value="80" aria-label="Громкость мастера">
+    <span class="master-val" id="masterVal">0.0</span>
+  </div>
+
+  <div class="quick">
+    <button class="icon-btn" id="btnLock" aria-label="Заблокировать">🔒</button>
+    <button class="icon-btn" id="btnSettings" aria-label="Настройки">⚙</button>
+  </div>
+</header>
+
+<nav class="tabbar" role="tablist">
+  <button class="tab active" data-view="pads" role="tab" data-short="Пульт">Пульт</button>
+  <button class="tab" data-view="songs" role="tab" data-short="Песни">Песни</button>
+  <button class="tab" data-view="mixer" role="tab" data-short="Микшер">Микшер</button>
+  <button class="tab" data-view="controller" role="tab" data-short="Контр.">Контроллер</button>
+  <button class="tab" data-view="lyrics" role="tab" data-short="Текст">Текст</button>
+</nav>
+
+<button class="audio-prompt hidden" id="audioPrompt">🔔 Коснитесь экрана, чтобы включить метроном</button>
+
+<div class="count-overlay hidden" id="countOverlay">
+  <div class="count-num" id="countNum">3</div>
+</div>
+
+<div class="banner hidden" id="banner">
+  <strong>Ableton не подключён.</strong>
+  <span>Включите Control Surface «WorshipMixer» в Preferences → Link/Tempo/MIDI и запустите сервер.</span>
+</div>
+
+<main>
+  <section class="view active" id="view-pads">
+    <div class="pads" id="pads"></div>
+  </section>
+
+  <section class="view" id="view-songs">
+    <div class="seg-row">
+      <button class="seg active" data-goto="songs">Сет-лист</button>
+      <button class="seg" data-goto="clips">Клипы</button>
+    </div>
+    <div class="songs-wrap">
+      <div class="now-card" id="nowCard">
+        <div class="now-head">
+          <div class="now-title-wrap">
+            <div class="now-label" id="nowLabel">СЕЙЧАС</div>
+            <div class="now-title" id="nowTitle">—</div>
+          </div>
+          <div class="now-meta">
+            <span class="key-badge hidden" id="nowKey"></span>
+            <button class="icon-btn small" id="btnLyrics" aria-label="Текст песни">Т</button>
+            <button class="icon-btn small" id="btnEditSong" aria-label="Изменить песню">✎</button>
+          </div>
+        </div>
+        <div class="now-note hidden" id="nowNote"></div>
+        <div class="sections" id="sections"></div>
+        <div class="now-progress"><div class="now-progress-fill" id="nowProgress"></div></div>
+      </div>
+
+      <div class="next-row">
+        <button class="nav-btn" id="btnPrevSong" aria-label="Предыдущая песня">◀</button>
+        <div class="next-info">
+          <div class="next-label">ДАЛЬШЕ</div>
+          <div class="next-title" id="nextTitle">—</div>
+        </div>
+        <button class="nav-btn" id="btnNextSong" aria-label="Следующая песня">▶</button>
+      </div>
+
+      <div class="setlist-head">
+        <span>СЕТ-ЛИСТ <span class="source-badge" id="setlistSource"></span></span>
+        <div class="setlist-actions">
+          <button class="ghost small" id="btnOrder">Порядок</button>
+          <button class="ghost small" id="btnStopAllSongs">■ Стоп всё</button>
+        </div>
+      </div>
+      <div class="setlist-scroll"><div class="setlist" id="setlist"></div></div>
+    </div>
+  </section>
+
+  <section class="view" id="view-controller">
+    <div class="ctrl-wrap">
+      <div class="ctrl-source" id="ctrlSource">
+        <button class="seg active" data-source="ableton">Ableton</button>
+        <button class="seg" data-source="midi">MainStage</button>
+      </div>
+      <div class="ctrl-head">
+        <button class="nav-btn small" id="ctrlPrev" aria-label="Предыдущий банк">◀</button>
+        <div class="ctrl-range" id="ctrlRange">—</div>
+        <button class="nav-btn small" id="ctrlNext" aria-label="Следующий банк">▶</button>
+      </div>
+      <div class="ctrl-strips" id="ctrlStrips"></div>
+      <div class="ctrl-transport">
+        <button class="tbtn" id="ctrlRewind" aria-label="В начало">⏮</button>
+        <button class="tbtn" id="ctrlStop" aria-label="Стоп">⏹</button>
+        <button class="tbtn" id="ctrlPlay" aria-label="Играть">▶</button>
+        <button class="tbtn" id="ctrlRecord" aria-label="Запись">⏺</button>
+        <button class="tbtn" id="ctrlLoop" aria-label="Цикл">🔁</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-mixer">
+    <div class="strips" id="strips"></div>
+  </section>
+
+  <section class="view" id="view-lyrics">
+    <div class="lyr-body" id="lyricsBody">
+      <div class="lyr-bar">
+        <button class="lyr-btn" id="btnScroll">▶</button>
+        <div class="lyr-bpm"><input id="bpmInput" type="number" min="20" max="300" value="80"><span>BPM</span></div>
+        <button class="lyr-btn" id="btnTap">TAP</button>
+        <button class="lyr-btn on" id="btnMetro" title="Метроном">🔔</button>
+        <button class="lyr-btn" id="btnTop" title="В начало">⤒</button>
+        <span class="lyr-count hidden" id="countBadge"></span>
+      </div>
+
+      <details class="lyr-panel">
+        <summary>Песня и ссылка</summary>
+        <div class="lyr-head">
+          <input class="lyr-url" id="songUrl" placeholder="Ссылка holychords.pro/37994" inputmode="url" autocomplete="off">
+          <button class="ghost" id="btnLoadSong">Загрузить</button>
+        </div>
+        <div class="lyr-library">
+          <div class="lyr-library-head">
+            <span class="muted-text">Мои песни</span>
+            <button class="ghost" id="btnSaveToLibrary">💾 Сохранить</button>
+          </div>
+          <div class="lyr-library-list" id="songLibrary"></div>
+        </div>
+      </details>
+
+      <details class="lyr-panel">
+        <summary>Настройки текста</summary>
+        <div class="lyr-controls">
+          <label class="lyr-key">Тональность <select id="keySelect"></select></label>
+          <label class="lyr-key">Размер <select id="timeSig">
+            <option value="4/4">4/4</option>
+            <option value="3/4">3/4</option>
+            <option value="2/4">2/4</option>
+            <option value="6/8">6/8</option>
+            <option value="12/8">12/8</option>
+            <option value="5/4">5/4</option>
+            <option value="6/4">6/4</option>
+          </select></label>
+          <label class="lyr-key">Пустых тактов <select id="countInSelect">
+            <option value="0">0</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3" selected>3</option>
+            <option value="4">4</option>
+          </select></label>
+          <button class="lyr-btn" id="btnSlower" title="Медленнее">−</button>
+          <button class="lyr-btn" id="btnFaster" title="Быстрее">+</button>
+        </div>
+        <div class="lyr-controls">
+          <button class="lyr-btn" id="btnFontMinus" title="Меньше">A−</button>
+          <button class="lyr-btn" id="btnFontPlus" title="Больше">A+</button>
+          <button class="lyr-btn" id="btnFit" title="По ширине экрана">↔</button>
+          <label class="lyr-key">Колонки <select id="colSelect">
+            <option value="1" selected>1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+          </select></label>
+          <label class="lyr-key"><input type="checkbox" id="optScroll" checked> листать</label>
+          <label class="lyr-key">Сдвиг <input id="metroShift" type="number" step="5" min="-200" max="200" value="0"> мс</label>
+        </div>
+      </details>
+
+      <details class="lyr-panel">
+        <summary>Аудио и аккорды</summary>
+        <div class="lyr-audio-bar">
+          <button class="ghost" id="btnSongAudio">⬇ Скачать плюс</button>
+          <button class="ghost" id="btnAudioChords">🎸 Аккорды из аудио</button>
+          <label class="lyr-key"><input type="checkbox" id="optAudioSync"> синхр. по аудио</label>
+          <span class="muted-text" id="audioChordsInfo"></span>
+        </div>
+        <div class="lyr-audio-list hidden" id="audioChordsList"></div>
+      </details>
+
+      <div class="lyr-meta">
+        <strong id="songTitle">Текст песни</strong>
+        <span id="songArtist"></span>
+      </div>
+
+      <div class="lyr-text" id="songText"><div class="lyr-line muted-text">Вставьте ссылку на holychords.pro и нажмите «Загрузить».</div></div>
+    </div>
+  </section>
+
+  <section class="view" id="view-clips">
+    <div class="seg-row">
+      <button class="seg" data-goto="songs">Сет-лист</button>
+      <button class="seg active" data-goto="clips">Клипы</button>
+    </div>
+    <div class="clips-head">
+      <span class="hint">Тап по клипу — запуск, повторный тап — стоп</span>
+      <button class="ghost" id="btnStopAll">Стоп всё</button>
+    </div>
+    <div class="clips-scroll"><div class="clips" id="clips"></div></div>
+  </section>
+</main>
+
+<div class="lock-overlay hidden" id="lockOverlay">
+  <div class="lock-inner">
+    <div class="lock-icon">🔒</div>
+    <div class="lock-title">Пульт заблокирован</div>
+    <div class="lock-sub">Случайные нажатия не пройдут</div>
+    <button class="unlock-btn" id="btnUnlock">Удерживайте, чтобы разблокировать</button>
+    <div class="lock-hint">Держите палец на экране около секунды. Если не получается — обновите страницу, блокировка не сохраняется.</div>
+  </div>
+</div>
+
+<div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
+
+<aside class="sheet hidden" id="sheet">
+  <header>
+    <h2>Настройки</h2>
+    <button class="icon-btn" id="btnCloseSettings" aria-label="Закрыть">✕</button>
+  </header>
+  <div class="sheet-body">
+    <details class="set-section"><summary>Экран</summary>
+      <label class="row"><span>Не гасить экран</span><input type="checkbox" id="optWakeLock" checked></label>
+      <p class="muted-text hidden" id="wakeHint">Браузер не разрешает удерживать экран по этому адресу. Поставьте на планшете таймаут экрана «Никогда» на время служения.</p>
+      <label class="row"><span>Размер пэдов</span>
+        <select id="optPadSize">
+          <option value="s">Маленькие</option>
+          <option value="m" selected>Средние</option>
+          <option value="l">Большие</option>
+        </select>
+      </label>
+      <button class="ghost wide" id="btnFullscreen">На весь экран</button>
+    </details>
+
+    <details class="set-section"><summary>Каналы на пэдах</summary>
+      <div id="channelList" class="channel-list"></div>
+    </details>
+
+    <details class="set-section"><summary>Сет-лист</summary>
+      <label class="row"><span>Источник</span>
+        <select id="optSetlistSource">
+          <option value="auto">Авто</option>
+          <option value="scenes">Сцены</option>
+          <option value="cues">Локаторы</option>
+        </select>
+      </label>
+      <label class="row"><span>Показывать пустые сцены</span><input type="checkbox" id="optShowEmpty"></label>
+      <label class="row"><span>Локаторы без «Песня – Часть»</span>
+        <select id="optCueGrouping">
+          <option value="single">Части одной песни</option>
+          <option value="songs">Отдельные песни</option>
+        </select>
+      </label>
+      <p class="muted-text">Сет-лист собирается из сцен или из локаторов Ableton.
+        Назовите их как <b>«Песня – Часть»</b>, например <b>Way Maker – Chorus</b> —
+        получатся песни с секциями. Для одной цельной минусовки поставьте источник
+        «Локаторы» и «Части одной песни».</p>
+    </details>
+
+    <details class="set-section"><summary>Доступ</summary>
+      <label class="row"><span>Только просмотр</span><input type="checkbox" id="optReadOnly"></label>
+      <p class="muted-text">Для телефонов музыкантов: откройте адрес с <b>?view=1</b> — управление отключится, состояние будет видно.</p>
+    </details>
+
+    <details class="set-section"><summary>Подключение</summary>
+      <div class="conn-info" id="connInfo">—</div>
+      <div class="url-list" id="urlList"></div>
+      <label class="row"><span>Адрес сервера</span><input id="optApiBase" type="text" placeholder="по умолчанию" spellcheck="false"></label>
+      <button class="ghost wide" id="btnReload">Переподключиться</button>
+    </details>
+
+    <details class="set-section"><summary>Минусовка</summary>
+      <p class="muted-text">Разобрать готовую минусовку на дорожки (вокал, барабаны, бас,
+        гитара, клавиши) — двойной клик по <b>split-stems.command</b> в папке программы.
+        Полученные файлы перетащите в Live — они появятся здесь как каналы.</p>
+      <button class="ghost wide" data-open-folder="stems">Открыть папку с дорожками</button>
+    </details>
+
+    <details class="set-section"><summary>Минусовка → дорожки</summary>
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" id="stemFile" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac,.ogg" hidden>
+        <button class="ghost wide" id="btnPickStem">Выбрать файл</button>
+        <p class="muted-text">или перетащите файл сюда. Всё происходит на этом Mac,
+          файл никуда не отправляется.</p>
+        <label class="row"><span>Разобрать на дорожки</span><input type="checkbox" id="optSplit" checked></label>
+        <div class="url-row">
+          <input id="audioUrl" placeholder="или вставьте ссылку на mp3 / wav" inputmode="url" autocomplete="off">
+          <button class="ghost" id="btnUrlUpload">Загрузить</button>
+        </div>
+      </div>
+      <div id="stemPanel" class="stem-panel hidden">
+        <div class="stem-bar"><div class="stem-bar-fill" id="stemBar"></div></div>
+        <div class="stem-text" id="stemText">—</div>
+        <button class="ghost wide hidden" data-open-folder="stems" id="btnOpenStems">Открыть папку с дорожками</button>
+      </div>
+      <p class="muted-text" style="margin-top:10px">Готовые дорожки перетащите в Ableton:
+        каждый файл станет отдельным каналом, и они появятся в «Пульте».</p>
+
+      <h3 style="margin-top:18px">Части песни по гиду</h3>
+      <p class="muted-text">Если в гиде проговаривают части («куплет», «припев», «бридж»),
+        приложение распознает их и нарежет трек по частям.</p>
+      <button class="ghost wide" id="btnGuide">Распознать части</button>
+      <div id="guidePanel" class="stem-panel hidden">
+        <div id="guideList" class="guide-list"></div>
+        <button class="ghost wide" id="btnCut">Нарезать на файлы</button>
+        <button class="ghost wide hidden" data-open-folder="cuts" id="btnOpenCuts">Открыть папку с нарезкой</button>
+      </div>
+    </details>
+
+    <details class="set-section"><summary>MainStage (MIDI)</summary>
+      <p class="muted-text">Приложение создаёт виртуальный MIDI-порт <b>Worship Mixer</b>.
+        В MainStage: Preferences → MIDI → включите «Worship Mixer» как вход, затем
+        MIDI Learn на громкости слоя. Ниже — названия слоёв и номера CC.</p>
+      <div id="midiConfig" class="midi-config"></div>
+      <button class="ghost wide" id="btnSaveMidi">Сохранить</button>
+    </details>
+
+    <details class="set-section"><summary>Пэды</summary>
+      <p class="muted-text">24 подложки (C…B, мажор и минор) лежат в
+        <b>User Library → Samples → Worship Pads</b>. Перетащите нужную в Live,
+        включите Loop и запускайте из вкладки «Клипы».</p>
+      <button class="ghost wide" data-open-folder="pads">Открыть папку с пэдами</button>
+    </details>
+
+    <details class="set-section"><summary>О программе</summary>
+      <p class="muted-text">Worship Mixer 2.0 · пульт для Ableton Live 12.<br>
+      Каналы, секции песен, сет-лист, сцены и клипы.</p>
+    </details>
+  </div>
+</aside>
+
+<aside class="sheet hidden" id="songSheet">
+  <header>
+    <h2>Песня</h2>
+    <button class="icon-btn" id="btnCloseSongSheet" aria-label="Закрыть">✕</button>
+  </header>
+  <div class="sheet-body">
+    <label class="field"><span>Название</span><input id="songNameInput" type="text" readonly></label>
+    <label class="field"><span>Тональность</span><input id="songKeyInput" type="text" placeholder="G, Am, D…" maxlength="24"></label>
+    <label class="field"><span>Заметка для команды</span><textarea id="songNoteInput" rows="2" maxlength="500" placeholder="начинаем а капелла, темп 72…"></textarea></label>
+    <label class="field"><span>Текст / аккорды</span><textarea id="songLyricsInput" rows="8" maxlength="8000" placeholder="Куплет 1&#10;G        D&#10;Великий Бог…"></textarea></label>
+
+    <div class="mutes-block">
+      <label class="row"><span>Мьюты при запуске песни</span><input type="checkbox" id="songMutesApply"></label>
+      <p class="muted-text">Отметьте каналы, которые должны быть выключены в этой песне. Остальные включатся.</p>
+      <div id="songMutes" class="mute-list"></div>
+    </div>
+
+    <button class="ghost wide" id="btnSaveSong">Сохранить</button>
+    <p class="muted-text" style="margin-top:12px">Тональность и заметка хранятся на сервере и видны на всех устройствах.</p>
+  </div>
+</aside>
+
+<div class="lyrics-overlay hidden" id="lyricsOverlay">
+  <header class="lyrics-head">
+    <div class="lyrics-head-text">
+      <div class="lyrics-title" id="lyricsTitle">—</div>
+      <div class="lyrics-key hidden" id="lyricsKey"></div>
+    </div>
+    <div class="lyrics-tools">
+      <button class="icon-btn small" id="btnLyricsSmaller" aria-label="Мельче">A−</button>
+      <button class="icon-btn small" id="btnLyricsBigger" aria-label="Крупнее">A+</button>
+      <button class="icon-btn" id="btnCloseLyrics" aria-label="Закрыть">✕</button>
+    </div>
+  </header>
+  <div class="lyrics-body"><pre class="lyrics-text" id="lyricsText"></pre></div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="app.js?v=77"></script>
+</body>
+</html>

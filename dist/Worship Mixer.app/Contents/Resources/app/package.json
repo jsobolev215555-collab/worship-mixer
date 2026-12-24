@@ -1,0 +1,14 @@
+{
+  "name": "worship-mixer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Пульт Ableton Live для планшета: mute/solo/arm, фейдеры, сцены и клипы",
+  "scripts": {
+    "start": "node server/server.js",
+    "mock": "node tools/mock-live.js",
+    "test": "python3 tools/test_remote_script.py"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

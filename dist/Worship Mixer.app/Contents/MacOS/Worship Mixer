@@ -1,0 +1,29 @@
+#!/bin/bash
+# Запуск Worship Mixer: ставит remote-скрипт, поднимает сервер и открывает приложение.
+RES="$(cd "$(dirname "$0")/../Resources/app" && pwd)"
+DATA="$HOME/Library/Application Support/WorshipMixer"
+LOG="$HOME/Library/Logs/WorshipMixer-app.log"
+mkdir -p "$DATA" "$HOME/Library/Logs"
+
+# remote script для Ableton
+DEST="$HOME/Music/Ableton/User Library/Remote Scripts"
+mkdir -p "$DEST"
+rm -rf "$DEST/WorshipMixer"
+cp -R "$RES/remote-script/WorshipMixer" "$DEST/WorshipMixer" 2>/dev/null || true
+
+# сервер
+if ! curl -s -m 1 http://127.0.0.1:8080/api/health >/dev/null 2>&1; then
+  NODE_BIN="$(command -v node || true)"
+  if [ -z "$NODE_BIN" ] && [ -x /usr/local/bin/node ]; then NODE_BIN=/usr/local/bin/node; fi
+  if [ -z "$NODE_BIN" ]; then
+    osascript -e 'display alert "Не найден Node.js" message "Установите Node.js 18+ с nodejs.org и откройте Worship Mixer снова."' >/dev/null 2>&1
+    exit 1
+  fi
+  WM_DATA_DIR="$DATA" nohup "$NODE_BIN" "$RES/server/server.js" >>"$LOG" 2>&1 &
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 0.4
+    curl -s -m 1 http://127.0.0.1:8080/api/health >/dev/null 2>&1 && break
+  done
+fi
+
+open "http://127.0.0.1:8080"
