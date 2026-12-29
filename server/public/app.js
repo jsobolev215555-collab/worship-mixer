@@ -248,6 +248,12 @@ function connect() {
       /* ignore */
     }
   });
+  eventSource.addEventListener('console', (event) => {
+    try {
+      consoleState = JSON.parse(event.data);
+      renderConsole();
+    } catch { /* ignore */ }
+  });
   eventSource.addEventListener('settings', (event) => {
     try {
       const data = JSON.parse(event.data);
@@ -1515,6 +1521,95 @@ function updateNext() {
   $('#btnNextSong').disabled = index < 0 || index >= songs.length - 1;
 }
 
+/* ------------------------------------------------------------------ пульт X32 */
+
+let consoleState = null;
+
+async function consoleCmd(payload) {
+  try {
+    await api('/api/console/cmd', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch { /* ignore */ }
+}
+
+function renderConsole() {
+  const list = $('#conList');
+  const status = $('#conStatus');
+  if (!list) return;
+  const data = consoleState;
+  if (status) {
+    if (!data || !data.host) status.textContent = 'не подключено';
+    else if (data.connected) status.textContent = (data.name || 'пульт') + (data.model ? ' · ' + data.model : '') + ' — на связи';
+    else status.textContent = 'нет ответа от ' + data.host;
+  }
+  if (!data || !Array.isArray(data.channels) || !data.channels.length) {
+    list.innerHTML = '<div class="muted-text">Введите IP пульта и нажмите «Подключиться».</div>';
+    return;
+  }
+  const visible = data.channels.filter((channel) => channel.seen || channel.index <= 16);
+  list.innerHTML = '';
+  visible.forEach((channel) => {
+    const row = document.createElement('div');
+    row.className = 'con-row';
+
+    const num = document.createElement('span');
+    num.className = 'con-num';
+    num.textContent = channel.id;
+
+    const name = document.createElement('span');
+    name.className = 'con-name';
+    name.textContent = channel.name || 'CH ' + channel.id;
+
+    const mute = document.createElement('button');
+    mute.className = 'con-mute' + (channel.on ? '' : ' off');
+    mute.textContent = 'M';
+    mute.title = channel.on ? 'Выключить канал' : 'Включить канал';
+    mute.addEventListener('click', () => {
+      const value = !channel.on;
+      channel.on = value;
+      renderConsole();
+      consoleCmd({ action: 'mute', channel: channel.id, value });
+    });
+
+    const fader = document.createElement('input');
+    fader.type = 'range';
+    fader.className = 'con-slot';
+    fader.min = '0';
+    fader.max = '1';
+    fader.step = '0.01';
+    fader.value = String(channel.fader);
+    let timer = 0;
+    fader.addEventListener('input', () => {
+      channel.fader = Number(fader.value);
+      clearTimeout(timer);
+      timer = setTimeout(() => consoleCmd({ action: 'fader', channel: channel.id, value: Number(fader.value) }), 60);
+    });
+
+    row.append(num, name, mute, fader);
+    list.appendChild(row);
+  });
+}
+
+async function connectConsole() {
+  const host = ($('#conHost') && $('#conHost').value || '').trim();
+  if (!host) { toast('Укажите IP пульта'); return; }
+  try {
+    const result = await api('/api/console/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host }),
+    });
+    if (result && result.console) consoleState = result.console;
+    renderConsole();
+    toast('Подключаюсь к ' + host);
+  } catch {
+    toast('Не удалось подключиться');
+  }
+}
+
 /* ------------------------------------------------------------------ meters */
 
 async function pollMeters() {
@@ -1573,6 +1668,7 @@ function setView(view) {
   $$('.seg-row .seg').forEach((btn) => btn.classList.toggle('active', btn.dataset.goto === view));
   if (view === 'pads') pollMeters();
   if (view === 'songs') patchSongs();
+  if (view === 'console') renderConsole();
   if (view === 'controller') renderController();
   if (view === 'lyrics') layoutLyrics();
   updateClipsTab();
@@ -3483,6 +3579,22 @@ function initLyrics() {
   $('#songUrl').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') loadSong();
   });
+  const connectButton = $('#btnConConnect');
+  if (connectButton) connectButton.addEventListener('click', connectConsole);
+  const hostInput = $('#conHost');
+  if (hostInput) {
+    hostInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') connectConsole();
+    });
+  }
+  api('/api/console').then((result) => {
+    if (result && result.console) {
+      consoleState = result.console;
+      if (consoleState.host && hostInput) hostInput.value = consoleState.host;
+      renderConsole();
+    }
+  }).catch(() => {});
+
   $('#btnScroll').addEventListener('click', async () => {
     if (metroOn) { ensureMetroCtx(); primeAudio(metroCtx); }
     if (lyricsScrolling || scrollPending || metroTimer) {

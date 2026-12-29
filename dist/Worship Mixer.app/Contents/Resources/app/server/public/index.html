@@ -49,6 +49,7 @@
 <nav class="tabbar" role="tablist">
   <button class="tab active" data-view="pads" role="tab" data-short="Пульт">Пульт</button>
   <button class="tab" data-view="songs" role="tab" data-short="Песни">Песни</button>
+  <button class="tab" data-view="console" role="tab" data-short="Пульт">Пульт</button>
   <button class="tab" data-view="controller" role="tab" data-short="Контр.">Контроллер</button>
   <button class="tab" data-view="lyrics" role="tab" data-short="Текст">Текст</button>
 </nav>
@@ -135,6 +136,17 @@
         <button class="tbtn" id="ctrlRecord" aria-label="Запись">⏺</button>
         <button class="tbtn" id="ctrlLoop" aria-label="Цикл">🔁</button>
       </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-console">
+    <div class="con-wrap">
+      <div class="con-head">
+        <input id="conHost" class="con-host" placeholder="IP пульта, напр. 192.168.1.50" inputmode="decimal" autocomplete="off" spellcheck="false">
+        <button class="ghost" id="btnConConnect">Подключиться</button>
+      </div>
+      <div class="con-status muted-text" id="conStatus">не подключено</div>
+      <div class="con-list" id="conList"></div>
     </div>
   </section>
 
@@ -438,6 +450,6 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=103"></script>
+<script src="app.js?v=104"></script>
 </body>
 </html>

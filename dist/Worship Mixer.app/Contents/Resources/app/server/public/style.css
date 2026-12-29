@@ -1927,3 +1927,16 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
 .mix-handle { text-transform: none; letter-spacing: 0.02em; font-size: 12px; opacity: 0.85; }
 .lyr-tab { font-weight: 500; }
 .lyr-svcpos { opacity: 0.8; }
+
+/* пульт (Behringer X32 по OSC) */
+.con-wrap { padding: 12px; display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; }
+.con-head { display: flex; gap: 8px; }
+.con-host { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-elev-2); color: var(--text); font: inherit; }
+.con-status { font-size: 13px; }
+.con-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-bottom: 20px; }
+.con-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elev-2); }
+.con-num { width: 26px; color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.con-name { flex: 1 1 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.con-slot { flex: 1.4 1 0; min-width: 80px; }
+.con-mute { min-width: 46px; min-height: 38px; border-radius: 10px; }
+.con-mute.off { background: var(--red); border-color: var(--red); color: #fff; }

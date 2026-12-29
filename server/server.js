@@ -34,6 +34,19 @@ const CUTS_ROOT = path.join(os.homedir(), 'Music', 'WorshipMixer', 'Нарезк
 const MIDI_BRIDGE = path.join(ROOT_DIR, 'tools', 'midi_bridge.py');
 const MIDI_FILE = path.join(DATA_DIR, 'midi.json');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+const CONSOLE_FILE = path.join(DATA_DIR, 'console.json');
+const { X32Console } = require('./x32');
+
+function loadConsoleConfig() {
+  try {
+    const data = JSON.parse(fs.readFileSync(CONSOLE_FILE, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+const mixConsole = new X32Console({ onUpdate: (snapshot) => broadcast('console', snapshot) });
 const DOC_CACHE_FILE = path.join(DATA_DIR, 'doc-cache.txt');
 const DOC_EXCLUDED_FILE = path.join(DATA_DIR, 'doc-excluded.json');
 const SONG_KEYS_FILE = path.join(DATA_DIR, 'song-keys.json');
@@ -908,6 +921,39 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/console' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, console: mixConsole.snapshot() });
+    return;
+  }
+
+  if (pathname === '/api/console/connect' && req.method === 'POST') {
+    let body = {};
+    try { body = await readBody(req); } catch { body = {}; }
+    const host = String((body && body.host) || '').trim();
+    const port = Number(body && body.port) || 10023;
+    try { fs.writeFileSync(CONSOLE_FILE, JSON.stringify({ host, port }, null, 2)); } catch { /* ignore */ }
+    mixConsole.connect(host, port);
+    sendJson(res, 200, { ok: true, console: mixConsole.snapshot() });
+    return;
+  }
+
+  if (pathname === '/api/console/cmd' && req.method === 'POST') {
+    let body = {};
+    try { body = await readBody(req); } catch { body = {}; }
+    const action = String((body && body.action) || '');
+    const channel = String((body && body.channel) || '').padStart(2, '0');
+    if (action === 'mute') mixConsole.setChannelOn(channel, Boolean(body.value));
+    else if (action === 'fader') mixConsole.setChannelFader(channel, Number(body.value));
+    else if (action === 'main_mute') mixConsole.setMainOn(Boolean(body.value));
+    else if (action === 'main_fader') mixConsole.setMainFader(Number(body.value));
+    else {
+      sendJson(res, 400, { ok: false, error: 'unknown action' });
+      return;
+    }
+    sendJson(res, 200, { ok: true, console: mixConsole.snapshot() });
+    return;
+  }
+
   if (pathname === '/api/library' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, songs: library });
     return;
@@ -1512,6 +1558,11 @@ link.onStatus = (connected) => {
     pollState();
   }
 };
+
+const savedConsole = loadConsoleConfig();
+if (savedConsole && savedConsole.host) {
+  mixConsole.connect(savedConsole.host, savedConsole.port || 10023);
+}
 
 server.listen(PORT, '0.0.0.0', () => {
   const addresses = lanAddresses();
