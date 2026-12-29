@@ -88,6 +88,7 @@ function parseMessage(buffer) {
 class X32Console {
   constructor(options = {}) {
     this.onUpdate = options.onUpdate || (() => {});
+    this.onNamesChanged = options.onNamesChanged || null;
     this.host = '';
     this.port = 10023;
     this.socket = null;
@@ -255,7 +256,13 @@ class X32Console {
       const param = channelMatch[2];
       const channel = this.channels.get(id);
       if (!channel) return;
-      if (param === 'config/name') { channel.name = String(args[0] || '').trim() || channel.name; channel.seen = true; this.publish(); return; }
+      if (param === 'config/name') {
+        channel.name = String(args[0] || '').trim() || channel.name;
+        channel.seen = true;
+        this.publish();
+        if (this.onNamesChanged) this.onNamesChanged(this.collectedNames());
+        return;
+      }
       if (param === 'mix/on') { channel.on = Number(args[0]) > 0; channel.seen = true; this.publish(); return; }
       if (param === 'mix/fader') { channel.fader = Number(args[0]); channel.seen = true; this.publish(); return; }
       if (/^(preamp|gate|eq|dyn|lowcut|insert|config\/color|mix\/pan)/.test(param)) {
@@ -397,6 +404,64 @@ class X32Console {
     this.sends[ch][bs].on = Boolean(on);
     this.publish();
     this.send(`/ch/${ch}/mix/${bs}/on`, [on ? 1 : 0]);
+  }
+
+  applyStoredNames(names) {
+    if (!names || typeof names !== 'object') return;
+    if (names.scenes) this.sceneNames = names.scenes;
+    if (names.channels) {
+      for (const [id, name] of Object.entries(names.channels)) {
+        const channel = this.channels.get(String(id).padStart(2, '0'));
+        if (channel && name) channel.name = String(name);
+      }
+    }
+    if (names.dcas) {
+      for (const [id, name] of Object.entries(names.dcas)) {
+        const item = this.dcas.get(String(id).padStart(2, '0'));
+        if (item && name) item.name = String(name);
+      }
+    }
+    if (names.buses) {
+      for (const [id, name] of Object.entries(names.buses)) {
+        const item = this.buses.get(String(id).padStart(2, '0'));
+        if (item && name) item.name = String(name);
+      }
+    }
+    this.syncState();
+  }
+
+  collectedNames() {
+    const channels = {};
+    for (const [id, channel] of this.channels) {
+      if (channel.name && !/^CH \d+$/.test(channel.name)) channels[id] = channel.name;
+    }
+    const dcas = {};
+    for (const [id, item] of this.dcas) {
+      if (item.name && !/^DCA \d+$/.test(item.name)) dcas[id] = item.name;
+    }
+    const buses = {};
+    for (const [id, item] of this.buses) {
+      if (item.name && !/^BUS \d+$/.test(item.name)) buses[id] = item.name;
+    }
+    return { channels, scenes: this.sceneNames, dcas, buses };
+  }
+
+  renameChannel(id, name) {
+    const channel = this.channels.get(String(id).padStart(2, '0'));
+    if (!channel) return;
+    const value = String(name).slice(0, 14);
+    channel.name = value;
+    this.publish();
+    this.send(`/ch/${channel.id}/config/name`, [value]);
+    if (this.onNamesChanged) this.onNamesChanged(this.collectedNames());
+  }
+
+  renameScene(index, name) {
+    const value = String(name).slice(0, 20);
+    this.sceneNames[Number(index)] = value;
+    this.publish();
+    this.send(`/scene/${String(Number(index)).padStart(2, '0')}/name`, [value]);
+    if (this.onNamesChanged) this.onNamesChanged(this.collectedNames());
   }
 
   setSceneNames(names) {

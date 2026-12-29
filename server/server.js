@@ -46,7 +46,25 @@ function loadConsoleConfig() {
   }
 }
 
-const mixConsole = new X32Console({ onUpdate: (snapshot) => broadcast('console', snapshot) });
+const CONSOLE_NAMES_FILE = path.join(DATA_DIR, 'console-names.json');
+
+function loadConsoleNames() {
+  try { return JSON.parse(fs.readFileSync(CONSOLE_NAMES_FILE, 'utf8')); } catch { return null; }
+}
+
+let namesSaveTimer = null;
+function saveConsoleNames(names) {
+  clearTimeout(namesSaveTimer);
+  namesSaveTimer = setTimeout(() => {
+    try { fs.writeFileSync(CONSOLE_NAMES_FILE, JSON.stringify(names, null, 2)); } catch { /* ignore */ }
+  }, 800);
+}
+
+const mixConsole = new X32Console({
+  onUpdate: (snapshot) => broadcast('console', snapshot),
+  onNamesChanged: (names) => saveConsoleNames(names),
+});
+mixConsole.applyStoredNames(loadConsoleNames());
 const DOC_CACHE_FILE = path.join(DATA_DIR, 'doc-cache.txt');
 const DOC_EXCLUDED_FILE = path.join(DATA_DIR, 'doc-excluded.json');
 const SONG_KEYS_FILE = path.join(DATA_DIR, 'song-keys.json');
@@ -933,6 +951,18 @@ const server = http.createServer(async (req, res) => {
     const port = Number(body && body.port) || 10023;
     try { fs.writeFileSync(CONSOLE_FILE, JSON.stringify({ host, port }, null, 2)); } catch { /* ignore */ }
     mixConsole.connect(host, port);
+    sendJson(res, 200, { ok: true, console: mixConsole.snapshot() });
+    return;
+  }
+
+  if (pathname === '/api/console/name' && req.method === 'POST') {
+    let body = {};
+    try { body = await readBody(req); } catch { body = {}; }
+    const kind = String((body && body.kind) || 'channel');
+    const value = String((body && body.name) || '').trim();
+    if (!value) { sendJson(res, 400, { ok: false, error: 'Нужно имя' }); return; }
+    if (kind === 'scene') mixConsole.renameScene(Number(body.index), value);
+    else mixConsole.renameChannel(String(body.index || '01'), value);
     sendJson(res, 200, { ok: true, console: mixConsole.snapshot() });
     return;
   }

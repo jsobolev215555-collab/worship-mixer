@@ -1538,6 +1538,221 @@ async function consoleCmd(payload) {
   } catch { /* ignore */ }
 }
 
+const EQ_FREQS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+const EQ_GRID_DB = [-12, -6, 0, 6, 12];
+const EQ_FS = 48000;
+
+function eqPeakDb(freq, f0, gain, q) {
+  if (!gain) return 0;
+  const A = Math.pow(10, gain / 40);
+  const w0 = (2 * Math.PI * f0) / EQ_FS;
+  const alpha = Math.sin(w0) / (2 * Math.max(0.1, q));
+  const b0 = 1 + alpha * A;
+  const b1 = -2 * Math.cos(w0);
+  const b2 = 1 - alpha * A;
+  const a0 = 1 + alpha / A;
+  const a1 = -2 * Math.cos(w0);
+  const a2 = 1 - alpha / A;
+  const w = (2 * Math.PI * freq) / EQ_FS;
+  const cw = Math.cos(w);
+  const sw = Math.sin(w);
+  const c2 = Math.cos(2 * w);
+  const s2 = Math.sin(2 * w);
+  const numRe = b0 + b1 * cw + b2 * c2;
+  const numIm = -(b1 * sw + b2 * s2);
+  const denRe = a0 + a1 * cw + a2 * c2;
+  const denIm = -(a1 * sw + a2 * s2);
+  const num = Math.hypot(numRe, numIm);
+  const den = Math.hypot(denRe, denIm) || 1;
+  return 20 * Math.log10(num / den);
+}
+
+function eqHighPassDb(freq, cutoff) {
+  if (!cutoff || cutoff <= 20) return 0;
+  const w0 = (2 * Math.PI * cutoff) / EQ_FS;
+  const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+  const cosw0 = Math.cos(w0);
+  const b0 = (1 + cosw0) / 2;
+  const b1 = -(1 + cosw0);
+  const b2 = (1 + cosw0) / 2;
+  const a0 = 1 + alpha;
+  const a1 = -2 * cosw0;
+  const a2 = 1 - alpha;
+  const w = (2 * Math.PI * freq) / EQ_FS;
+  const cw = Math.cos(w);
+  const sw = Math.sin(w);
+  const c2 = Math.cos(2 * w);
+  const s2 = Math.sin(2 * w);
+  const num = Math.hypot(b0 + b1 * cw + b2 * c2, -(b1 * sw + b2 * s2));
+  const den = Math.hypot(a0 + a1 * cw + a2 * c2, -(a1 * sw + a2 * s2)) || 1;
+  return 20 * Math.log10(num / den);
+}
+
+function buildEqEditor(box, channelId, params) {
+  const value = (path, fallback) => (params[path] !== undefined ? Number(params[path]) : fallback);
+  const bands = [1, 2, 3, 4].map((band) => ({
+    band,
+    f: value(`eq/${band}/f`, [100, 400, 1600, 6000][band - 1]),
+    g: value(`eq/${band}/g`, 0),
+    q: value(`eq/${band}/q`, 1),
+  }));
+  let lowCut = value('preamp/hpf', 80);
+  const lowCutOn = Number(value('preamp/hpon', 0)) > 0;
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'con-eq';
+  box.appendChild(canvas);
+  const readout = document.createElement('div');
+  readout.className = 'con-eq-read';
+  box.appendChild(readout);
+
+  const width = 760;
+  const height = 300;
+  canvas.width = width;
+  canvas.height = height;
+  const padding = { left: 34, right: 10, top: 10, bottom: 20 };
+  const plotW = width - padding.left - padding.right;
+  const plotH = height - padding.top - padding.bottom;
+  const dbMax = 18;
+
+  const xOf = (freq) => padding.left + (plotW * Math.log(freq / 20)) / Math.log(20000 / 20);
+  const freqOf = (x) => 20 * Math.pow(20000 / 20, (x - padding.left) / plotW);
+  const yOf = (db) => padding.top + plotH / 2 - (db / dbMax) * (plotH / 2);
+  const dbOf = (y) => ((padding.top + plotH / 2) - y) / (plotH / 2) * dbMax;
+
+  const totalDb = (freq) => {
+    let sum = lowCutOn ? eqHighPassDb(freq, lowCut) : 0;
+    for (const band of bands) sum += eqPeakDb(freq, band.f, band.g, band.q);
+    return sum;
+  };
+
+  const draw = () => {
+    const ctx = canvas.getContext && canvas.getContext('2d');
+    if (!ctx) {
+      readout.textContent = bands
+        .map((band) => `${band.band}: ${Math.round(band.f)} Гц ${band.g > 0 ? '+' : ''}${band.g.toFixed(1)} дБ Q ${band.q.toFixed(1)}`)
+        .join('   ');
+      return;
+    }
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#0d141d';
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.lineWidth = 1;
+    ctx.font = '11px -apple-system, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    for (const freq of EQ_FREQS) {
+      const x = xOf(freq);
+      ctx.beginPath();
+      ctx.moveTo(x, padding.top);
+      ctx.lineTo(x, padding.top + plotH);
+      ctx.stroke();
+      const label = freq >= 1000 ? freq / 1000 + 'k' : String(freq);
+      ctx.fillText(label, x - 8, height - 6);
+    }
+    for (const db of EQ_GRID_DB) {
+      const y = yOf(db);
+      ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.07)';
+      ctx.beginPath();
+      ctx.moveTo(padding.left, y);
+      ctx.lineTo(padding.left + plotW, y);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillText(db + '', 8, y + 4);
+    }
+
+    ctx.beginPath();
+    for (let px = 0; px <= plotW; px += 2) {
+      const freq = freqOf(padding.left + px);
+      const db = Math.max(-dbMax, Math.min(dbMax, totalDb(freq)));
+      const x = padding.left + px;
+      const y = yOf(db);
+      if (px === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#ffd54a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    bands.forEach((band) => {
+      const x = xOf(band.f);
+      const y = yOf(Math.max(-dbMax, Math.min(dbMax, band.g)));
+      ctx.beginPath();
+      ctx.arc(x, y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(13,20,29,0.9)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffd54a';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffd54a';
+      ctx.font = 'bold 11px -apple-system, sans-serif';
+      ctx.fillText(String(band.band), x - 3, y + 4);
+    });
+
+    readout.textContent = bands
+      .map((band) => `${band.band}: ${Math.round(band.f)} Гц ${band.g > 0 ? '+' : ''}${band.g.toFixed(1)} дБ Q ${band.q.toFixed(1)}`)
+      .join('   ');
+  };
+
+  let drag = null;
+  const sendBand = (band) => {
+    consoleCmd({ action: 'param', channel: channelId, path: `eq/${band.band}/f`, value: Math.round(band.f) });
+    consoleCmd({ action: 'param', channel: channelId, path: `eq/${band.band}/g`, value: Math.round(band.g * 10) / 10 });
+  };
+
+  canvas.addEventListener('pointerdown', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * width;
+    const y = ((event.clientY - rect.top) / rect.height) * height;
+    let best = null;
+    let bestDist = 40;
+    for (const band of bands) {
+      const dist = Math.hypot(xOf(band.f) - x, yOf(band.g) - y);
+      if (dist < bestDist) { bestDist = dist; best = band; }
+    }
+    if (best) {
+      drag = best;
+      canvas.setPointerCapture(event.pointerId);
+    }
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * width;
+    const y = ((event.clientY - rect.top) / rect.height) * height;
+    drag.f = Math.max(20, Math.min(20000, Math.round(freqOf(x))));
+    drag.g = Math.max(-15, Math.min(15, Math.round(dbOf(y) * 10) / 10));
+    draw();
+  });
+
+  const finish = () => {
+    if (!drag) return;
+    sendBand(drag);
+    drag = null;
+  };
+  canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', finish);
+
+  canvas.addEventListener('dblclick', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * width;
+    const y = ((event.clientY - rect.top) / rect.height) * height;
+    for (const band of bands) {
+      if (Math.hypot(xOf(band.f) - x, yOf(band.g) - y) < 30) {
+        band.g = 0;
+        draw();
+        sendBand(band);
+        return;
+      }
+    }
+  });
+
+  draw();
+  return { draw, bands, lowCut: () => lowCut };
+}
+
 function conSheetControl(parent, title, channel, path, min, max, step, value, unit) {
   const row = document.createElement('div');
   row.className = 'con-ctl';
@@ -1618,10 +1833,32 @@ function openChannelDetail(id) {
 
   conSheetSection(body, 'Эквалайзер', (box) => {
     conSheetToggle(box, 'Включён', id, 'eq/on', val('eq/on', 0));
+    const editor = buildEqEditor(box, id, params);
     for (let band = 1; band <= 4; band += 1) {
-      conSheetControl(box, 'Полоса ' + band + ', Гц', id, `eq/${band}/f`, 20, 20000, 10, val(`eq/${band}/f`, 100 * band), ' Гц');
-      conSheetControl(box, 'Полоса ' + band + ', дБ', id, `eq/${band}/g`, -15, 15, 0.5, val(`eq/${band}/g`, 0), ' дБ');
-      conSheetControl(box, 'Полоса ' + band + ', Q', id, `eq/${band}/q`, 0.3, 10, 0.1, val(`eq/${band}/q`, 1), '');
+      const row = document.createElement('div');
+      row.className = 'con-ctl';
+      const label = document.createElement('span');
+      label.className = 'con-ctl-label';
+      label.textContent = 'Q полосы ' + band;
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0.3';
+      slider.max = '10';
+      slider.step = '0.1';
+      slider.value = String(val(`eq/${band}/q`, 1));
+      const out = document.createElement('span');
+      out.className = 'con-ctl-value';
+      out.textContent = Number(slider.value).toFixed(1);
+      let timer = 0;
+      slider.addEventListener('input', () => {
+        out.textContent = Number(slider.value).toFixed(1);
+        editor.bands[band - 1].q = Number(slider.value);
+        editor.draw();
+        clearTimeout(timer);
+        timer = setTimeout(() => consoleCmd({ action: 'param', channel: id, path: `eq/${band}/q`, value: Number(slider.value) }), 70);
+      });
+      row.append(label, slider, out);
+      box.appendChild(row);
     }
   });
 

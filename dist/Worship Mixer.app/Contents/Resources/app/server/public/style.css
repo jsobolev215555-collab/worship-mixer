@@ -1987,3 +1987,22 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
 
 .con-bank { padding: 0; margin-top: -2px; }
 .con-bank .seg { padding: 6px 12px; font-size: 12px; }
+
+/* графический эквалайзер канала */
+.con-eq {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 760 / 300;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0d141d;
+  touch-action: none;
+  margin: 8px 0 6px;
+}
+.con-eq-read {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  margin-bottom: 8px;
+}
