@@ -21,7 +21,7 @@
       <div class="brand-title">Worship Mixer</div>
       <div class="brand-sub" id="songName">—</div>
     </div>
-    <div class="status" id="status"><span class="dot"></span><span id="statusText">подключение…</span></div>
+    <div class="status" id="status" title="подключение…"><span class="dot"></span></div>
     <span class="ro-badge hidden" id="readonlyBadge">ПРОСМОТР</span>
   </div>
 
@@ -49,7 +49,6 @@
 <nav class="tabbar" role="tablist">
   <button class="tab active" data-view="pads" role="tab" data-short="Пульт">Пульт</button>
   <button class="tab" data-view="songs" role="tab" data-short="Песни">Песни</button>
-  <button class="tab" data-view="mixer" role="tab" data-short="Микшер">Микшер</button>
   <button class="tab" data-view="controller" role="tab" data-short="Контр.">Контроллер</button>
   <button class="tab" data-view="lyrics" role="tab" data-short="Текст">Текст</button>
 </nav>
@@ -68,6 +67,10 @@
 <main>
   <section class="view active" id="view-pads">
     <div class="pads" id="pads"></div>
+    <div class="mix-dock" id="mixDock">
+      <button class="mix-handle" id="btnToggleMixer">Микшер ▾</button>
+      <div class="strips" id="strips"></div>
+    </div>
   </section>
 
   <section class="view" id="view-songs">
@@ -135,10 +138,6 @@
     </div>
   </section>
 
-  <section class="view" id="view-mixer">
-    <div class="strips" id="strips"></div>
-  </section>
-
   <section class="view" id="view-lyrics">
     <div class="lyr-body" id="lyricsBody">
       <div class="lyr-bar">
@@ -147,28 +146,48 @@
         <button class="lyr-btn" id="btnTap">TAP</button>
         <button class="lyr-btn on" id="btnMetro" title="Метроном">🔔</button>
         <button class="lyr-btn" id="btnTop" title="В начало">⤒</button>
+        <span class="lyr-svc">
+          <button class="lyr-btn" id="btnSvcPrev" title="Предыдущая в списке">‹</button>
+          <span class="lyr-svcpos" id="svcPos"></span>
+          <button class="lyr-btn" id="btnSvcNext" title="Следующая в списке">›</button>
+        </span>
         <span class="lyr-count hidden" id="countBadge"></span>
       </div>
 
-      <details class="lyr-panel">
-        <summary>Песня и ссылка</summary>
+      <div class="lyr-tabs">
+        <button class="lyr-tab" data-panel="service">🙏 Служение</button>
+        <button class="lyr-tab" data-panel="song">🎵 Песня</button>
+        <button class="lyr-tab" data-panel="layout">⚙ Настройки</button>
+        <button class="lyr-tab" data-panel="audio">🎸 Аудио</button>
+      </div>
+      <div class="lyr-panel" data-panel="service">
+        <div class="svc-head">
+          <span class="muted-text">Порядок служения — нажмите песню, чтобы открыть</span>
+          <button class="ghost" id="btnClearService">Очистить</button>
+        </div>
+        <input class="lyr-search" id="svcSearch" type="search" placeholder="Добавить песню в служение…" autocomplete="off">
+        <div class="svc-add-list" id="svcAddList"></div>
+        <div class="svc-list" id="serviceList"></div>
+      </div>
+      <div class="lyr-panel" data-panel="song">
         <div class="lyr-head">
           <input class="lyr-url" id="songUrl" placeholder="Ссылка holychords.pro/37994" inputmode="url" autocomplete="off">
           <button class="ghost" id="btnLoadSong">Загрузить</button>
         </div>
         <div class="lyr-library">
           <div class="lyr-library-head">
-            <span class="muted-text">Мои песни</span>
+            <span class="muted-text" title="Удаление — долгое нажатие на песню">Мои песни · удержание = удалить</span>
+            <button class="ghost" id="btnDocImport" title="Взять песни из документа Google">📄 Из Google Doc</button>
             <button class="ghost" id="btnSaveToLibrary">💾 Сохранить</button>
           </div>
+          <input class="lyr-search" id="librarySearch" type="search" placeholder="Поиск песни…" autocomplete="off" enterkeyhint="search">
           <div class="lyr-library-list" id="songLibrary"></div>
         </div>
-      </details>
-
-      <details class="lyr-panel">
-        <summary>Настройки текста</summary>
+      </div>
+      <div class="lyr-panel" data-panel="layout">
         <div class="lyr-controls">
           <label class="lyr-key">Тональность <select id="keySelect"></select></label>
+          <span class="muted-text" id="songKeyHint"></span>
           <label class="lyr-key">Размер <select id="timeSig">
             <option value="4/4">4/4</option>
             <option value="3/4">3/4</option>
@@ -200,10 +219,8 @@
           <label class="lyr-key"><input type="checkbox" id="optScroll" checked> листать</label>
           <label class="lyr-key">Сдвиг <input id="metroShift" type="number" step="5" min="-200" max="200" value="0"> мс</label>
         </div>
-      </details>
-
-      <details class="lyr-panel">
-        <summary>Аудио и аккорды</summary>
+      </div>
+      <div class="lyr-panel" data-panel="audio">
         <div class="lyr-audio-bar">
           <button class="ghost" id="btnSongAudio">⬇ Скачать плюс</button>
           <button class="ghost" id="btnAudioChords">🎸 Аккорды из аудио</button>
@@ -211,7 +228,17 @@
           <span class="muted-text" id="audioChordsInfo"></span>
         </div>
         <div class="lyr-audio-list hidden" id="audioChordsList"></div>
-      </details>
+        <div class="lyr-controls">
+          <label class="lyr-key"><input type="checkbox" id="optLiveCG"> ▶ пускать клик и гид из Live</label>
+          <label class="lyr-key">Сцена <select id="liveScene"></select></label>
+        </div>
+      </div>
+
+      
+
+      
+
+      
 
       <div class="lyr-meta">
         <strong id="songTitle">Текст песни</strong>
@@ -299,6 +326,7 @@
     <details class="set-section"><summary>Подключение</summary>
       <div class="conn-info" id="connInfo">—</div>
       <div class="url-list" id="urlList"></div>
+      <label class="row"><span>Показывать предупреждение о подключении</span><input type="checkbox" id="optConnBanner"></label>
       <label class="row"><span>Адрес сервера</span><input id="optApiBase" type="text" placeholder="по умолчанию" spellcheck="false"></label>
       <button class="ghost wide" id="btnReload">Переподключиться</button>
     </details>
@@ -402,6 +430,6 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="app.js?v=77"></script>
+<script src="app.js?v=101"></script>
 </body>
 </html>

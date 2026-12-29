@@ -7,6 +7,7 @@
   --text: #e9eef6;
   --text-dim: #8b9bb0;
   --accent: #f59e0b;
+  --chord: #ffd54a;
   --red: #ef4444;
   --green: #22c55e;
   --pad-min: 150px;
@@ -1502,7 +1503,9 @@ body.readonly #btnLock {
   text-wrap: nowrap;
 }
 .lyr-line { white-space: pre; }
-.lyr-line.chord { color: var(--accent); font-weight: 700; }
+.lyr-line.chord { color: var(--chord); font-weight: 800; }
+.chord-tok { color: var(--chord); font-weight: 800; }
+.section-label { color: var(--text-dim); font-weight: 700; }
 .lyr-line.section { color: var(--text-dim); font-weight: 700; }
 
 @media (max-width: 500px) {
@@ -1691,3 +1694,224 @@ body.readonly #btnLock {
 
 .seg-row { display: flex; gap: 6px; padding: 8px 12px 0; }
 .seg-row .seg { flex: 0 0 auto; padding: 8px 14px; }
+
+/* выбор песен столбцами */
+.lyr-search {
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.lyr-library-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 4px;
+  max-height: 30vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 2px 2px 0;
+  -webkit-overflow-scrolling: touch;
+}
+.lyr-library-list .lib-chip {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: space-between;
+  white-space: normal;
+}
+.lyr-library-list .lib-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .lyr-library-list { grid-template-columns: 1fr 1fr; max-height: 40vh; }
+}
+
+/* вкладки настроек текста */
+.lyr-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.lyr-tab {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.lyr-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1205;
+}
+.lyr-panel {
+  display: none;
+  margin: 8px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-elev);
+}
+.lyr-panel.open { display: block; }
+.lyr-text.short {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* список служения */
+.svc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.svc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.svc-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+.svc-num {
+  width: 22px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.svc-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  padding: 8px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.svc-btn {
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 15px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.svc-btn:active { color: var(--accent); }
+.lib-add {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-size: 15px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.lib-chip.added { border-color: var(--accent); }
+
+/* мягкий статус: только точка, текст — в подсказке */
+.status { border: 0 !important; background: none !important; padding: 0; }
+.status .dot { width: 10px; height: 10px; display: block; }
+
+/* пульт + микшер на одном экране */
+.view#view-pads.active {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#view-pads .pads {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.mix-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: clamp(190px, 34vh, 330px);
+  border-top: 1px solid var(--line);
+  background: var(--bg-elev);
+  transition: height 0.18s ease;
+}
+.mix-dock.collapsed { height: auto; }
+.mix-dock.collapsed .strips { display: none; }
+.mix-handle {
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 7px 14px 4px;
+  text-align: left;
+  cursor: pointer;
+}
+#view-pads .strips {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  padding: 4px 12px 12px;
+}
+
+/* переход по списку служения */
+.lyr-svc { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.lyr-svcpos { font-size: 12px; color: var(--text-dim); min-width: 30px; text-align: center; }
+.lyr-svc .lyr-btn { width: 38px; height: 40px; font-size: 18px; }
+
+/* режим служения: прячем всё лишнее */
+body.svc-mode header,
+body.svc-mode .tabbar,
+body.svc-mode .lyr-tabs { display: none; }
+body.svc-mode .lyr-bar { padding-top: 6px; }
+
+/* свайп по тексту: вертикальная прокрутка остаётся браузеру */
+#lyricsBody { touch-action: pan-y; }
+
+/* добавление в служение из панели */
+.lib-add { padding: 6px 10px; font-size: 17px; }
+.svc-add-list { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.svc-add-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev-2);
+}
+.svc-add-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.svc-add-btn {
+  flex: 0 0 auto;
+  min-width: 40px;
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: none;
+  color: var(--accent);
+  font-size: 17px;
+  cursor: pointer;
+}
+.svc-add-btn.added { border-color: var(--line); color: var(--text-dim); }

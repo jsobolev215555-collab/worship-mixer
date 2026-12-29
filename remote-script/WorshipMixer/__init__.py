@@ -200,6 +200,8 @@ class WorshipMixer(object):
                 "index": index,
                 "name": _safe(lambda s=scene: s.name, ""),
                 "empty": bool(_safe(lambda s=scene: s.is_empty, False)),
+                "tempo": round(_safe(lambda s=scene: s.tempo, 0.0), 2),
+                "tempo_enabled": bool(_safe(lambda s=scene: s.tempo_enabled, False)),
             })
 
         cues = []

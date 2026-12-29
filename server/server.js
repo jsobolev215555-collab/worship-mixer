@@ -34,6 +34,10 @@ const CUTS_ROOT = path.join(os.homedir(), 'Music', 'WorshipMixer', 'Нарезк
 const MIDI_BRIDGE = path.join(ROOT_DIR, 'tools', 'midi_bridge.py');
 const MIDI_FILE = path.join(DATA_DIR, 'midi.json');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+const DOC_CACHE_FILE = path.join(DATA_DIR, 'doc-cache.txt');
+const DOC_EXCLUDED_FILE = path.join(DATA_DIR, 'doc-excluded.json');
+const SONG_KEYS_FILE = path.join(DATA_DIR, 'song-keys.json');
+const DEFAULT_DOC_URL = 'https://docs.google.com/document/d/1dENl_jcVFeKkv88r1JwgIrVqX1Pz6JZf/export?format=txt';
 const MAX_UPLOAD = 400 * 1024 * 1024;
 const SETLIST_FILE = path.join(DATA_DIR, 'setlist.json');
 const STATE_INTERVAL = 200;
@@ -166,6 +170,96 @@ let midiChild = null;
 let midiReady = false;
 let lastUploadFile = '';
 let library = [];
+
+
+const DOC_SECTION_RE = /^\s*[\d()\s]*(куплет|припев|пред\s*припев|предприпев|бридж|интро|вступ|аутро|проигрыш|соло|концовка|вставка|инструментал|кода|intro|verse|chorus|pre[- ]?chorus|bridge|outro|interlude|tag|refrain|breakdown|riff|solo)/i;
+const DOC_CHORD_RE = /^[A-H][#b]?[a-zA-Z0-9]*(\/[A-H][#b]?)?$/;
+
+function docScriptNorm(line) {
+  const map = { A: 'А', B: 'В', C: 'С', E: 'Е', H: 'Н', K: 'К', M: 'М', O: 'О', P: 'Р', T: 'Т', X: 'Х', Y: 'У' };
+  return String(line || '').replace(/[A-Za-z]/g, (ch) => map[ch.toUpperCase()] || ch);
+}
+
+function docLooksLikeChords(line) {
+  const tokens = String(line || '').replace(/[()\[\]]/g, ' ').replace(/[:,]/g, ' ').split(/\s+/).filter(Boolean);
+  const hits = tokens.filter((token) => DOC_CHORD_RE.test(token.replace(/[)\]]+$/, '')));
+  return hits.length >= 2;
+}
+
+function docIsSection(line) {
+  const raw = String(line || '');
+  if (DOC_SECTION_RE.test(raw)) return true;
+  return DOC_SECTION_RE.test(docScriptNorm(raw));
+}
+
+function docIsChordLine(line) {
+  const tokens = line.trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return false;
+  return tokens.filter((token) => DOC_CHORD_RE.test(token)).length / tokens.length >= 0.7;
+}
+
+function parseDocSongs(raw) {
+  const lines = raw.replace(/\r/g, '').replace(/^\uFEFF/, '').split('\n');
+  const starts = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line || line.length > 80 || line.includes(':') || docIsSection(line)) continue;
+    if (/^capo/i.test(line) || /если тональность/i.test(line)) continue;
+    if (docIsChordLine(line)) continue;
+    let blanks = 0;
+    for (let j = i - 1; j >= 0 && !lines[j].trim(); j -= 1) blanks += 1;
+    if (i !== 0 && blanks < 2) continue;
+    let next = '';
+    for (let k = i + 1; k < Math.min(i + 12, lines.length); k += 1) {
+      if (lines[k].trim()) { next = lines[k].trim(); break; }
+    }
+    if (!docIsSection(next) && !docLooksLikeChords(next) && !/^\s*(capo|тональность|key|темп|tempo)/i.test(next)) continue;
+    starts.push(i);
+  }
+  const songs = [];
+  starts.forEach((start, index) => {
+    const end = index + 1 < starts.length ? starts[index + 1] : lines.length;
+    const title = lines[start].trim();
+    const text = lines.slice(start + 1, end).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (text.length > 40) songs.push({ title, text });
+  });
+  return songs;
+}
+
+function loadSongKeys() {
+  try {
+    const data = JSON.parse(fs.readFileSync(SONG_KEYS_FILE, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function docSlug(title) {
+  const base = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  let hash = 0;
+  for (let i = 0; i < title.length; i += 1) hash = (hash * 31 + title.charCodeAt(i)) % 100000;
+  return 'doc-' + (base || 'song') + '-' + hash;
+}
+
+function loadDocExcluded() {
+  try {
+    const data = JSON.parse(fs.readFileSync(DOC_EXCLUDED_FILE, 'utf8'));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDocExcluded(list) {
+  try {
+    fs.writeFileSync(DOC_EXCLUDED_FILE, JSON.stringify(list, null, 2));
+  } catch { /* ignore */ }
+}
+
+function docNorm(title) {
+  return String(title || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
 
 function loadLibrary() {
   try {
@@ -755,6 +849,65 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/doc/import' && req.method === 'POST') {
+    let body = {};
+    try { body = await readBody(req); } catch { body = {}; }
+    const url = String((body && body.url) || '').trim() || DEFAULT_DOC_URL;
+    let raw = '';
+    try {
+      const response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' } });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      raw = await response.text();
+      fs.writeFileSync(DOC_CACHE_FILE, raw);
+    } catch (error) {
+      try {
+        if (!raw) raw = fs.readFileSync(DOC_CACHE_FILE, 'utf8');
+      } catch { /* нет кэша */ }
+      if (!raw) {
+        sendJson(res, 502, { ok: false, error: 'Не удалось скачать документ: ' + error.message });
+        return;
+      }
+    }
+    const excluded = new Set(loadDocExcluded());
+    const songKeys = loadSongKeys();
+    const songs = parseDocSongs(raw).filter((song) => !excluded.has(docNorm(song.title)));
+    library = library.filter((item) => item.source !== 'doc');
+    let added = 0;
+    let updated = 0;
+    songs.forEach((song) => {
+      const key = docNorm(song.title);
+      const existing = library.find((item) => docNorm(item.title) === key);
+      const meta = songKeys[docNorm(song.title)] || null;
+      const songKey = meta ? String(meta.key || '') : '';
+      const songBpm = meta ? Number(meta.bpm) || 0 : 0;
+      if (existing) {
+        existing.text = song.text;
+        existing.savedAt = Date.now();
+        existing.source = 'doc';
+        if (songKey) existing.key = songKey;
+        if (songBpm) existing.bpm = songBpm;
+        updated += 1;
+      } else {
+        library.push({
+          id: docSlug(song.title),
+          title: song.title,
+          artist: '',
+          text: song.text,
+          url: '',
+          audioFile: '',
+          key: songKey,
+          bpm: songBpm,
+          source: 'doc',
+          savedAt: Date.now(),
+        });
+        added += 1;
+      }
+    });
+    saveLibrary();
+    sendJson(res, 200, { ok: true, added, updated, total: songs.length, library: library.length });
+    return;
+  }
+
   if (pathname === '/api/library' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, songs: library });
     return;
@@ -791,6 +944,15 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/library' && req.method === 'DELETE') {
     const id = String(url.searchParams.get('id') || '');
+    const removing = library.find((song) => String(song.id) === id);
+    if (removing && removing.source === 'doc') {
+      const excluded = loadDocExcluded();
+      const key = docNorm(removing.title);
+      if (key && !excluded.includes(key)) {
+        excluded.push(key);
+        saveDocExcluded(excluded);
+      }
+    }
     if (!id) {
       sendJson(res, 400, { ok: false, error: 'Нужен id' });
       return;

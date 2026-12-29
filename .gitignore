@@ -21,3 +21,7 @@ tools/training/
 *.flac
 *.ogg
 *.asd
+
+# личные материалы
+pesni-dlya-proverki.md
+server/data/*.txt

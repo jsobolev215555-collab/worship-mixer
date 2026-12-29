@@ -5,7 +5,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-const DEFAULT_SETTINGS = { wakeLock: true, padSize: 'm', hidden: [], apiBase: '', timerStart: 0, lyricsSize: 26, readOnly: false };
+const DEFAULT_SETTINGS = { wakeLock: true, padSize: 'm', hidden: [], apiBase: '', timerStart: 0, lyricsSize: 26, readOnly: false, liveGuideClick: false, liveScenes: {} };
 
 function loadSettings() {
   try {
@@ -251,7 +251,10 @@ function connect() {
   eventSource.addEventListener('settings', (event) => {
     try {
       const data = JSON.parse(event.data);
-      if (data && data.key) applySharedSetting(data.key, data.value);
+      if (data && data.key) {
+        applySharedSetting(data.key, data.value);
+        if (data.key === 'worship-mixer.settings') renderService();
+      }
     } catch {
       /* ignore */
     }
@@ -329,6 +332,7 @@ function applyState(next) {
     cues: Array.isArray(next.cues) ? next.cues : [],
   };
 
+  updateLiveScenes();
   playingScene = computePlayingScene();
   currentKey = computeCurrentKey();
   if (pendingKey && currentKey === pendingKey) pendingKey = null;
@@ -586,6 +590,7 @@ function updateHeader() {
     const value = String(Math.round(song.tempo || 120));
     if (tempo.value !== value) tempo.value = value;
   }
+  syncBpmFromLive();
 
   $('#btnPlay').classList.toggle('active', Boolean(song.playing));
 
@@ -607,8 +612,9 @@ function updateStatus() {
   const status = $('#status');
   status.classList.toggle('online', Boolean(state.connected));
   status.classList.toggle('offline', !state.connected);
-  $('#statusText').textContent = state.connected ? 'Live' : 'нет связи';
-  $('#banner').classList.toggle('hidden', Boolean(state.connected));
+  status.title = state.connected ? 'Live подключён' : 'Live не подключён';
+  updateClipsTab();
+  $('#banner').classList.toggle('hidden', Boolean(state.connected) || !settings.connBanner);
   updateConnInfo();
 }
 
@@ -1512,7 +1518,7 @@ function updateNext() {
 /* ------------------------------------------------------------------ meters */
 
 async function pollMeters() {
-  if (!state.connected || currentView !== 'mixer') return;
+  if (!state.connected || currentView !== 'pads') return;
   try {
     const response = await fetch(apiBase() + '/api/meters', { cache: 'no-store' });
     if (!response.ok) return;
@@ -1528,6 +1534,28 @@ async function pollMeters() {
   }
 }
 
+function updateClipsTab() {
+  const clipButton = $$('.seg-row .seg').find((button) => button.dataset.goto === 'clips');
+  if (clipButton) clipButton.classList.toggle('hidden', !state.connected);
+  if (!state.connected && currentView === 'clips') setView('songs');
+}
+
+/* --- режим служения: через 6 секунд без нажатий прячем шапку и вкладки --- */
+let svcModeTimer = 0;
+
+function exitServiceMode() {
+  document.body.classList.remove('svc-mode');
+}
+
+function scheduleServiceMode() {
+  clearTimeout(svcModeTimer);
+  exitServiceMode();
+  if (currentView !== 'lyrics') return;
+  svcModeTimer = setTimeout(() => {
+    if (currentView === 'lyrics') document.body.classList.add('svc-mode');
+  }, 6000);
+}
+
 /* ------------------------------------------------------------------ views */
 
 function setView(view) {
@@ -1536,10 +1564,12 @@ function setView(view) {
   $$('.tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.view === tabView));
   $$('.view').forEach((section) => section.classList.toggle('active', section.id === 'view-' + view));
   $$('.seg-row .seg').forEach((btn) => btn.classList.toggle('active', btn.dataset.goto === view));
-  if (view === 'mixer') pollMeters();
+  if (view === 'pads') pollMeters();
   if (view === 'songs') patchSongs();
   if (view === 'controller') renderController();
   if (view === 'lyrics') layoutLyrics();
+  updateClipsTab();
+  scheduleServiceMode();
 }
 
 /* ------------------------------------------------------------------ timer */
@@ -1705,6 +1735,8 @@ function openSettings() {
   $('#optReadOnly').checked = readOnly;
   renderUrls();
   $('#optSetlistSource').value = settings.setlistSource || 'auto';
+  const connBannerBox = $('#optConnBanner');
+  if (connBannerBox) connBannerBox.checked = Boolean(settings.connBanner);
   $('#optShowEmpty').checked = Boolean(settings.showEmptyScenes);
   $('#optCueGrouping').value = settings.cueGrouping || 'single';
   updateConnInfo();
@@ -1881,6 +1913,10 @@ function beatsPerBar() {
   return (parts[0] * 4) / parts[1];
 }
 
+function hasChordToken(text) {
+  return /(^|\s)[A-H][#b]?[a-zA-Z0-9]*(\/[A-H][#b]?)?(\s|$)/.test(String(text || ''));
+}
+
 function chordLineHtml(text) {
   const tokenRe = /\S+/g;
   let html = '';
@@ -1920,20 +1956,44 @@ function transposeChord(token, semitones, useFlats) {
   return token.replace(/[A-H][#b]?/g, (note) => transposeNote(note, semitones, useFlats));
 }
 
+const CHORD_TOKEN_RE = /^[A-H][#b]?[a-zA-Z0-9]*(\/[A-H][#b]?)?$/;
+
+function firstChordIn(line) {
+  const text = String(line);
+  const body = text.includes(':') ? text.slice(text.indexOf(':') + 1) : text;
+  const tokens = body.replace(/[()\[\]]/g, ' ').split(/\s+/).filter(Boolean);
+  for (const token of tokens) {
+    if (CHORD_TOKEN_RE.test(token)) {
+      const match = token.match(/^([A-H][#b]?)/);
+      if (match) return match[1];
+    }
+  }
+  return '';
+}
+
 function songRoot(text) {
   const lines = String(text).split(/\r?\n/);
   for (const raw of lines) {
     const trimmed = raw.trim();
-    if (!isChordLine(trimmed)) continue;
-    const token = trimmed.split(/\s+/)[0] || '';
-    const match = token.match(/^([A-H][#b]?)/);
-    if (match) return match[1];
+    if (!trimmed) continue;
+    const chord = firstChordIn(trimmed);
+    if (chord) return chord;
   }
   return '';
 }
 
 function useFlats() {
   return /(^|[\s(])[A-H]b/.test(songRawText);
+}
+
+function restoreSongKey() {
+  const select = $('#keySelect');
+  const id = String(currentSongId || '');
+  if (!select || !id) return;
+  const saved = (settings.songKeys || {})[id];
+  if (!saved || select.value === saved) return;
+  select.value = saved;
+  select.dispatchEvent(new Event('change'));
 }
 
 function applyTranspose() {
@@ -1944,6 +2004,7 @@ function applyTranspose() {
 }
 
 function renderSong(text, title, artist, keepShift) {
+  setTimeout(() => { updateLiveScenes(); syncBpmFromLive(); }, 0);
   if (!keepShift) songRawText = String(text);
   if (!keepShift) {
     const root = songRoot(songRawText);
@@ -1964,6 +2025,13 @@ function renderSong(text, title, artist, keepShift) {
     } else if (isChordLine(trimmed)) {
       line.classList.add('chord');
       line.innerHTML = chordLineHtml(transposeShift ? transposeChord(raw, transposeShift, flats) : raw);
+    } else if (hasChordToken(trimmed.slice(trimmed.indexOf(':') + 1)) && trimmed.includes(':')) {
+      line.classList.add('section');
+      const cut = raw.indexOf(':') + 1;
+      const label = raw.slice(0, cut);
+      const restRaw = raw.slice(cut);
+      const restText = transposeShift ? transposeChord(restRaw, transposeShift, flats) : restRaw;
+      line.innerHTML = '<span class="section-label">' + escapeHtml(label) + '</span>' + chordLineHtml(restText);
     } else if (/:$/.test(trimmed) && trimmed.length < 40) {
       line.classList.add('section');
       line.textContent = trimmed;
@@ -1973,7 +2041,16 @@ function renderSong(text, title, artist, keepShift) {
     box.appendChild(line);
   }
   songLines = Array.from(box.children);
+  if (!keepShift) {
+    const want = songLines.length >= 50 ? 2 : 1;
+    if (lyricsColumns !== want) {
+      lyricsColumns = want;
+      const colSelect = $('#colSelect');
+      if (colSelect) colSelect.value = String(want);
+    }
+  }
   applyColumns();
+  restoreSongKey();
   if (title) $('#songTitle').textContent = title;
   $('#songArtist').textContent = artist || '';
   if (!keepShift) {
@@ -2289,9 +2366,18 @@ function layoutLyrics() {
   const body = $('#lyricsBody');
   const text = $('#songText');
   if (!body || !text) return;
+  text.classList.remove('short');
+  text.style.minHeight = '';
   text.style.paddingTop = '0px';
-  text.style.paddingBottom = Math.round(body.clientHeight * 0.7) + 'px';
+  const padBottom = Math.round(body.clientHeight * 0.7);
+  text.style.paddingBottom = padBottom + 'px';
   buildLyricBlocks();
+  const contentHeight = text.scrollHeight - padBottom;
+  if (lyricsColumns === 1 && contentHeight > 0 && contentHeight < body.clientHeight * 0.85) {
+    text.classList.add('short');
+    text.style.paddingBottom = '16px';
+    text.style.minHeight = Math.max(120, body.clientHeight - 24) + 'px';
+  }
 }
 
 function clearChordHighlight() {
@@ -2346,6 +2432,106 @@ function tickLyrics(ts) {
     return;
   }
   requestAnimationFrame(tickLyrics);
+}
+
+/* ---------- клик и гид из Live ---------- */
+function liveSongTitle() {
+  return (($('#songTitle') && $('#songTitle').textContent) || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+let liveScenesSig = '';
+
+function updateLiveScenes(force) {
+  const select = $('#liveScene');
+  if (!select) return;
+  const scenes = (state && state.scenes) || [];
+  const title = liveSongTitle();
+  const signature = scenes.map((scene) => scene.index + ':' + scene.name).join('|') + '#' + title;
+  if (!force && signature === liveScenesSig) return;
+  liveScenesSig = signature;
+  select.innerHTML = '<option value="">— не выбрана —</option>';
+  scenes.forEach((scene) => {
+    const option = document.createElement('option');
+    option.value = String(scene.index);
+    option.textContent = scene.index + 1 + '. ' + (scene.name || 'Сцена');
+    select.appendChild(option);
+  });
+  const map = settings.liveScenes || {};
+  let pick = map[title];
+  if (pick === undefined && title) {
+    const found = scenes.find((scene) => {
+      const name = (scene.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      return name && (name === title || name.includes(title) || title.includes(name));
+    });
+    if (found) pick = found.index;
+  }
+  select.value = pick === undefined ? '' : String(pick);
+}
+
+function normTitle(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/\d{2,3}\s*(bpm|бпм|темп)/gi, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sceneForSong(title) {
+  const scenes = (state && state.scenes) || [];
+  const needle = normTitle(title);
+  if (!needle) return null;
+  return scenes.find((scene) => {
+    const name = normTitle(scene.name);
+    if (!name) return false;
+    return name === needle || name.includes(needle) || needle.includes(name);
+  }) || null;
+}
+
+function bpmFromSceneName(name) {
+  const match = String(name || '').match(/(\d{2,3})\s*(?:bpm|бпм|темп)/i);
+  if (!match) return 0;
+  const value = Number(match[1]);
+  return value >= 20 && value <= 300 ? value : 0;
+}
+
+let bpmTouchedAt = 0;
+
+function syncBpmFromLive() {
+  if (!state || !state.connected) return;
+  const input = $('#bpmInput');
+  if (!input) return;
+  if (Date.now() - bpmTouchedAt < 1200) return;
+  const scene = sceneForSong(liveSongTitle());
+  const sceneTempo = scene && Number(scene.tempo) >= 20 ? Math.round(Number(scene.tempo)) : 0;
+  const tempo = sceneTempo || Math.round(Number(state.song && state.song.tempo) || 0);
+  if (!tempo || tempo < 20 || tempo > 300) return;
+  if (input.value === String(tempo)) return;
+  input.value = String(tempo);
+  persistShared('worship.bpm', String(tempo));
+}
+
+function fireGuideClips(start) {
+  if (!settings.liveGuideClick) return;
+  if (!state || !state.connected) return;
+  let sceneIndex = Number($('#liveScene') && $('#liveScene').value);
+  if (!Number.isFinite(sceneIndex)) {
+    const found = sceneForSong(liveSongTitle());
+    if (found) sceneIndex = found.index;
+  }
+  if (!Number.isFinite(sceneIndex)) return;
+  const tracks = ((state.tracks || [])).filter((track) => track.kind === 'track');
+  const click = tracks.find((track) => /click|клик/i.test(track.name || ''));
+  const guide = tracks.find((track) => /guide|гид|гайд/i.test(track.name || ''));
+  const list = [click, guide].filter(Boolean);
+  if (!list.length) {
+    if (start) toast('В Live нет дорожек «Click» и «Guide»');
+    return;
+  }
+  list.forEach((track) => {
+    send({ cmd: start ? 'fire_clip' : 'stop_clip', track: track.index, scene: sceneIndex }).catch(() => {});
+  });
+  if (start) toast('Клик и гид: ' + (list.map((t) => t.name).join(' + ')));
 }
 
 function updatePlayButton() {
@@ -2667,6 +2853,202 @@ async function refreshLibrary() {
     songLibrary = [];
   }
   renderLibrary();
+  renderService();
+  renderSvcAddList();
+  updateServicePos();
+}
+
+function serviceIndex() {
+  const ids = serviceIds();
+  return ids.findIndex((id) => String(id) === String(currentSongId));
+}
+
+function updateServicePos() {
+  const label = $('#svcPos');
+  if (!label) return;
+  const ids = serviceIds();
+  const index = serviceIndex();
+  label.textContent = ids.length && index >= 0 ? index + 1 + '/' + ids.length : '';
+}
+
+function initLyricsSwipe() {
+  const area = $('#lyricsBody');
+  if (!area) return;
+  let start = null;
+
+  const begin = (x, y) => { start = { x, y, time: Date.now() }; };
+  const finish = (x, y, cancelled) => {
+    if (!start) return;
+    const dx = x - start.x;
+    const dy = y - start.y;
+    const elapsed = Date.now() - start.time;
+    start = null;
+    if (cancelled) return;
+    if (elapsed > 1200) return;
+    if (Math.abs(dx) < 50) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.15) return;
+    gotoService(dx < 0 ? 1 : -1);
+  };
+
+  // касания (планшет/телефон) — основной путь
+  area.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1) { start = null; return; }
+    begin(event.touches[0].clientX, event.touches[0].clientY);
+  }, { passive: true });
+  area.addEventListener('touchend', (event) => {
+    const touch = event.changedTouches && event.changedTouches[0];
+    if (!touch) { start = null; return; }
+    finish(touch.clientX, touch.clientY, false);
+  }, { passive: true });
+  area.addEventListener('touchcancel', () => { start = null; }, { passive: true });
+
+  // мышь и стилус
+  area.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') return;
+    begin(event.clientX, event.clientY);
+  }, { passive: true });
+  area.addEventListener('pointerup', (event) => {
+    if (event.pointerType === 'touch') return;
+    finish(event.clientX, event.clientY, false);
+  }, { passive: true });
+  area.addEventListener('pointercancel', () => { start = null; }, { passive: true });
+}
+
+function gotoService(delta) {
+  const ids = serviceIds();
+  if (!ids.length) {
+    toast('Список служения пуст');
+    return;
+  }
+  let index = serviceIndex();
+  if (index < 0) index = delta > 0 ? -1 : ids.length;
+  const next = index + delta;
+  if (next < 0) { toast('Это первая песня списка'); return; }
+  if (next >= ids.length) { toast('Это последняя песня списка'); return; }
+  const song = songLibrary.find((item) => String(item.id) === String(ids[next]));
+  if (!song) { toast('Песни нет в библиотеке'); return; }
+  openLibrarySong(song);
+}
+
+function serviceIds() {
+  return Array.isArray(settings.service) ? settings.service.slice() : [];
+}
+
+function saveService(ids) {
+  settings.service = ids;
+  saveSettings();
+  renderService();
+  renderLibrary();
+}
+
+function addToService(id) {
+  const ids = serviceIds();
+  if (ids.includes(String(id))) return;
+  ids.push(String(id));
+  saveService(ids);
+  toast('Добавлено в служение');
+}
+
+function moveService(index, delta) {
+  const ids = serviceIds();
+  const next = index + delta;
+  if (next < 0 || next >= ids.length) return;
+  const tmp = ids[index];
+  ids[index] = ids[next];
+  ids[next] = tmp;
+  saveService(ids);
+}
+
+function renderSvcAddList() {
+  const box = $('#svcAddList');
+  if (!box) return;
+  const query = (($('#svcSearch') && $('#svcSearch').value) || '').toLowerCase().trim();
+  box.innerHTML = '';
+  if (!query) {
+    box.innerHTML = '<div class="muted-text">Начните вводить название — и нажмите «＋».</div>';
+    return;
+  }
+  const found = songLibrary
+    .filter((song) => (String(song.title || '') + ' ' + String(song.artist || '')).toLowerCase().includes(query))
+    .slice(0, 20);
+  if (!found.length) {
+    box.innerHTML = '<div class="muted-text">Ничего не найдено</div>';
+    return;
+  }
+  const ids = serviceIds();
+  found.forEach((song) => {
+    const row = document.createElement('div');
+    row.className = 'svc-add-item';
+    const name = document.createElement('span');
+    name.className = 'svc-add-name';
+    name.textContent = song.title || 'Без названия';
+    const add = document.createElement('button');
+    const already = ids.includes(String(song.id));
+    add.className = 'svc-add-btn' + (already ? ' added' : '');
+    add.textContent = already ? '✓' : '＋';
+    add.addEventListener('click', () => {
+      if (already) { toast('Уже в списке'); return; }
+      addToService(song.id);
+      renderSvcAddList();
+    });
+    row.append(name, add);
+    box.appendChild(row);
+  });
+}
+
+function renderService() {
+  const box = $('#serviceList');
+  if (!box) return;
+  box.innerHTML = '';
+  const ids = serviceIds();
+  if (!ids.length) {
+    box.innerHTML = '<div class="muted-text">Пока пусто — добавьте песни кнопкой «＋» в списке «Песня».</div>';
+    return;
+  }
+  ids.forEach((id, index) => {
+    const song = songLibrary.find((item) => String(item.id) === String(id));
+    const row = document.createElement('div');
+    row.className = 'svc-item';
+
+    const num = document.createElement('span');
+    num.className = 'svc-num';
+    num.textContent = String(index + 1);
+
+    const name = document.createElement('button');
+    name.className = 'svc-name';
+    name.textContent = song ? (song.title || 'Без названия') : '(песни нет в библиотеке)';
+    name.addEventListener('click', () => {
+      if (!song) { toast('Песни нет в библиотеке'); return; }
+      openLibrarySong(song);
+      $$('.lyr-panel').forEach((item) => item.classList.remove('open'));
+      $$('.lyr-tab').forEach((item) => item.classList.remove('active'));
+    });
+
+    const up = document.createElement('button');
+    up.className = 'svc-btn';
+    up.textContent = '↑';
+    up.title = 'Выше';
+    up.addEventListener('click', () => moveService(index, -1));
+
+    const down = document.createElement('button');
+    down.className = 'svc-btn';
+    down.textContent = '↓';
+    down.title = 'Ниже';
+    down.addEventListener('click', () => moveService(index, 1));
+
+    const del = document.createElement('button');
+    del.className = 'svc-btn';
+    del.textContent = '✕';
+    del.title = 'Убрать из списка';
+    del.addEventListener('click', () => {
+      const list = serviceIds();
+      list.splice(index, 1);
+      saveService(list);
+    });
+
+    row.append(num, name, up, down, del);
+    box.appendChild(row);
+  });
 }
 
 function renderLibrary() {
@@ -2677,31 +3059,70 @@ function renderLibrary() {
     box.innerHTML = '<span class="muted-text">Пока пусто — загрузите песню и нажмите «Сохранить».</span>';
     return;
   }
-  for (const song of songLibrary) {
+  const query = ($('#librarySearch') && $('#librarySearch').value || '').toLowerCase().trim();
+  const items = songLibrary
+    .slice()
+    .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ru'))
+    .filter((song) => !query || (String(song.title || '') + ' ' + String(song.artist || '')).toLowerCase().includes(query));
+  if (!items.length) {
+    box.innerHTML = '<span class="muted-text">Ничего не найдено</span>';
+    return;
+  }
+  for (const song of items) {
     const chip = document.createElement('span');
     chip.className = 'lib-chip';
     chip.dataset.id = song.id;
     const title = document.createElement('span');
     title.textContent = song.title + (song.artist ? ' — ' + song.artist : '');
-    title.addEventListener('click', () => openLibrarySong(song));
-    const remove = document.createElement('button');
-    remove.className = 'lib-del';
-    remove.textContent = '✕';
-    remove.title = 'Удалить';
-    remove.addEventListener('click', async (event) => {
-      event.stopPropagation();
-      await api('/api/library?id=' + encodeURIComponent(song.id), { method: 'DELETE' }).catch(() => {});
-      refreshLibrary();
-      toast('Удалено');
+    let pressTimer = 0;
+    let longPressed = false;
+    const startPress = () => {
+      longPressed = false;
+      pressTimer = setTimeout(async () => {
+        longPressed = true;
+        vibrate(40);
+        const ok = window.confirm('Удалить песню «' + (song.title || 'Без названия') + '»?');
+        if (!ok) return;
+        await api('/api/library?id=' + encodeURIComponent(song.id), { method: 'DELETE' }).catch(() => {});
+        refreshLibrary();
+        toast('Удалено: ' + song.title);
+      }, 700);
+    };
+    const stopPress = () => clearTimeout(pressTimer);
+    chip.addEventListener('pointerdown', startPress);
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((name) => chip.addEventListener(name, stopPress));
+    title.addEventListener('click', (event) => {
+      if (longPressed) {
+        longPressed = false;
+        event.preventDefault();
+        return;
+      }
+      openLibrarySong(song);
     });
-    chip.append(title, remove);
+
+    const addToList = document.createElement('button');
+    addToList.className = 'lib-add';
+    addToList.textContent = '＋';
+    addToList.title = 'В список служения';
+    if (serviceIds().includes(String(song.id))) chip.classList.add('added');
+    addToList.addEventListener('click', (event) => {
+      event.stopPropagation();
+      addToService(song.id);
+    });
+    chip.appendChild(addToList);
+
+    chip.append(title);
     box.appendChild(chip);
   }
 }
 
 function openLibrarySong(song) {
+  const hint = $('#songKeyHint');
+  if (hint) hint.textContent = song.key ? 'оригинал: ' + song.key : '';
   renderSong(song.text, song.title, song.artist);
   currentSongId = String(song.id || '');
+  updateServicePos();
+  restoreSongKey();
   restoreAudioSync();
   lastUploadName = song.audioFile || lastUploadName;
   if (song.url) $('#songUrl').value = song.url;
@@ -2828,6 +3249,32 @@ function initLyrics() {
   applyLyricFont();
   applyColumns();
 
+  const bpmField = $('#bpmInput');
+  if (bpmField) {
+    bpmField.addEventListener('input', () => { bpmTouchedAt = Date.now(); });
+    bpmField.addEventListener('blur', () => { bpmTouchedAt = 0; syncBpmFromLive(); });
+  }
+
+  const liveBox = $('#optLiveCG');
+  if (liveBox) {
+    liveBox.checked = Boolean(settings.liveGuideClick);
+    liveBox.addEventListener('change', () => {
+      settings.liveGuideClick = liveBox.checked;
+      saveSettings();
+      updateLiveScenes(true);
+    });
+  }
+  const liveSelect = $('#liveScene');
+  if (liveSelect) {
+    liveSelect.addEventListener('change', () => {
+      const title = liveSongTitle();
+      if (!title) return;
+      settings.liveScenes = settings.liveScenes || {};
+      settings.liveScenes[title] = Number(liveSelect.value);
+      saveSettings();
+    });
+  }
+
   $('#optAudioSync').addEventListener('change', () => {
     audioSyncOn = $('#optAudioSync').checked;
     if (audioSyncOn && !audioSync) {
@@ -2836,6 +3283,100 @@ function initLyrics() {
       audioSyncOn = false;
     }
   });
+  $$('.lyr-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const key = tab.dataset.panel;
+      const panel = $('.lyr-panel[data-panel="' + key + '"]');
+      const isOpen = panel && panel.classList.contains('open');
+      $$('.lyr-panel').forEach((item) => item.classList.remove('open'));
+      $$('.lyr-tab').forEach((item) => item.classList.remove('active'));
+      if (panel && !isOpen) {
+        panel.classList.add('open');
+        tab.classList.add('active');
+      }
+    });
+  });
+
+  const connBannerBox = $('#optConnBanner');
+  if (connBannerBox) {
+    connBannerBox.addEventListener('change', () => {
+      settings.connBanner = connBannerBox.checked;
+      saveSettings();
+      updateStatus();
+    });
+  }
+
+  document.addEventListener('pointerdown', scheduleServiceMode, { passive: true });
+  document.addEventListener('keydown', scheduleServiceMode);
+  scheduleServiceMode();
+
+  initLyricsSwipe();
+  const svcPrev = $('#btnSvcPrev');
+  if (svcPrev) svcPrev.addEventListener('click', () => gotoService(-1));
+  const svcNext = $('#btnSvcNext');
+  if (svcNext) svcNext.addEventListener('click', () => gotoService(1));
+
+  const mixerToggle = $('#btnToggleMixer');
+  if (mixerToggle) {
+    mixerToggle.addEventListener('click', () => {
+      const dock = $('#mixDock');
+      if (!dock) return;
+      const collapsed = dock.classList.toggle('collapsed');
+      mixerToggle.textContent = collapsed ? 'Микшер ▸' : 'Микшер ▾';
+    });
+  }
+
+  const svcSearch = $('#svcSearch');
+  if (svcSearch) {
+    let svcTimer = 0;
+    svcSearch.addEventListener('input', () => {
+      clearTimeout(svcTimer);
+      svcTimer = setTimeout(renderSvcAddList, 120);
+    });
+    renderSvcAddList();
+  }
+
+  const clearService = $('#btnClearService');
+  if (clearService) {
+    clearService.addEventListener('click', () => {
+      if (!serviceIds().length) return;
+      saveService([]);
+      toast('Список служения очищен');
+    });
+  }
+
+  const searchField = $('#librarySearch');
+  if (searchField) {
+    let searchTimer = 0;
+    searchField.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderLibrary, 120);
+    });
+  }
+
+  const docBtn = $('#btnDocImport');
+  if (docBtn) {
+    docBtn.addEventListener('click', async () => {
+      const label = docBtn.textContent;
+      docBtn.disabled = true;
+      docBtn.textContent = '⏳ Загружаю…';
+      try {
+        const result = await api('/api/doc/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        toast('Из документа: +' + result.added + ' новых, ' + result.updated + ' обновлено');
+        await refreshLibrary();
+      } catch (error) {
+        toast('Не удалось: ' + (error && error.message ? error.message : 'ошибка'));
+      } finally {
+        docBtn.disabled = false;
+        docBtn.textContent = label;
+      }
+    });
+  }
+
   $('#btnSaveToLibrary').addEventListener('click', saveCurrentSong);
   refreshLibrary();
   $('#btnSongAudio').addEventListener('click', downloadSongAudio);
@@ -2857,6 +3398,11 @@ function initLyrics() {
     if (shift > 6) shift -= 12;
     transposeShift = shift;
     persistShared('worship.key', keySelect.value);
+    if (currentSongId) {
+      settings.songKeys = settings.songKeys || {};
+      settings.songKeys[String(currentSongId)] = keySelect.value;
+      saveSettings();
+    }
     applyTranspose();
     toast('Тональность: ' + keySelect.value + (shift ? ' (' + (shift > 0 ? '+' : '') + shift + ')' : ''));
   });
@@ -2870,6 +3416,7 @@ function initLyrics() {
       scrollPending = false;
       setLyricsScrolling(false);
       stopMetronome();
+      fireGuideClips(false);
       updatePlayButton();
       api('/api/metro', {
         method: 'POST',
@@ -2878,6 +3425,15 @@ function initLyrics() {
       }).catch(() => {});
       return;
     }
+    if (lyricsColumns > 1) {
+      lyricsColumns = 1;
+      const colSelect = $('#colSelect');
+      if (colSelect) colSelect.value = '1';
+      applyColumns();
+      toast('Листание — в одну колонку');
+    }
+    syncBpmFromLive();
+    fireGuideClips(true);
     if (metroOn) {
       const bars = Number($('#countInSelect').value) || 0;
       const payload = {
