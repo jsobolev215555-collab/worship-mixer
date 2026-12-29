@@ -109,6 +109,7 @@ class X32Console {
     this.levels = {};
     this.sends = {};
     this.sceneNames = {};
+    this.muteGroups = { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false };
     this.ensureChannels();
   }
 
@@ -141,6 +142,7 @@ class X32Console {
     this.state.main = { ...this.main };
     this.state.levels = { ...this.levels };
     this.state.sends = this.sends;
+    this.state.muteGroups = { ...this.muteGroups };
     this.state.scenes = Array.from({ length: 16 }, (_, index) => ({
       index: index + 1,
       name: this.sceneNames[index + 1] || 'Сцена ' + (index + 1),
@@ -158,6 +160,13 @@ class X32Console {
       this.publishTimer = null;
       this.publish();
     }, 120);
+  }
+
+  setMuteGroup(index, on) {
+    const value = Math.max(1, Math.min(6, Number(index)));
+    this.muteGroups[value] = Boolean(on);
+    this.publish();
+    this.send(`/config/mute/${value}`, [on ? 1 : 0]);
   }
 
   setParam(channel, paramPath, value) {
@@ -302,6 +311,15 @@ class X32Console {
       if (param === 'config/name') { item.name = String(args[0] || '').trim() || item.name; item.seen = true; this.publish(); return; }
       if (param === 'mix/on') { item.on = Number(args[0]) > 0; item.seen = true; this.publish(); return; }
       if (param === 'mix/fader') { item.fader = Number(args[0]); item.seen = true; this.publish(); return; }
+      return;
+    }
+    const muteGroupMatch = address.match(/^\/config\/mute\/(\d+)$/);
+    if (muteGroupMatch) {
+      const index = Number(muteGroupMatch[1]);
+      if (index >= 1 && index <= 6) {
+        this.muteGroups[index] = Number(args[0]) > 0;
+        this.publish();
+      }
       return;
     }
     if (address === '/main/st/mix/on') { this.main.on = Number(args[0]) > 0; this.publish(); return; }

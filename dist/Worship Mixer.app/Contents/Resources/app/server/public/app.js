@@ -1527,6 +1527,7 @@ let consoleState = null;
 let consoleTab = 'channels';
 let consoleSendChannel = '01';
 let consoleBank = 0;
+let consoleMode = 'list';
 const X32_COLORS = ['#8b9bb0', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#06b6d4', '#eab308', '#ec4899', '#64748b', '#84cc16', '#f97316', '#3b82f6', '#14b8a6', '#d946ef', '#f43f5e', '#0ea5e9'];
 
 async function consoleCmd(payload) {
@@ -2219,6 +2220,99 @@ function openChannelDetail(id) {
   $('#conSheet').classList.remove('hidden');
 }
 
+function consoleLayer() {
+  return Array.isArray(settings.consoleLayer) ? settings.consoleLayer.slice() : [];
+}
+
+function toggleConsoleLayer(id) {
+  const list = consoleLayer();
+  const index = list.indexOf(String(id));
+  if (index >= 0) list.splice(index, 1);
+  else list.push(String(id));
+  settings.consoleLayer = list;
+  saveSettings();
+  renderConsole();
+}
+
+function renderMuteGroups(data) {
+  const box = $('#conMuteGroups');
+  if (!box) return;
+  const show = consoleTab === 'channels' || consoleTab === 'layer';
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  box.innerHTML = '';
+  for (let index = 1; index <= 6; index += 1) {
+    const button = document.createElement('button');
+    const on = Boolean(data.muteGroups && data.muteGroups[index]);
+    button.className = on ? 'on' : '';
+    button.textContent = 'M' + index;
+    button.addEventListener('click', () => {
+      consoleCmd({ action: 'mute_group', index, value: !on });
+      button.classList.toggle('on', !on);
+    });
+    box.appendChild(button);
+  }
+}
+
+function renderConsoleStrips(list, data) {
+  const wrap = document.createElement('div');
+  wrap.className = 'con-strips';
+  list.forEach((channel) => {
+    const strip = document.createElement('div');
+    strip.className = 'strip' + (channel.on ? '' : ' off');
+
+    const color = document.createElement('div');
+    color.className = 'strip-color';
+    const colorIndex = channel.params && channel.params['config/color'];
+    color.style.background = colorIndex !== undefined ? X32_COLORS[Number(colorIndex) % X32_COLORS.length] : 'transparent';
+
+    const num = document.createElement('div');
+    num.className = 'strip-num';
+    num.textContent = channel.id;
+
+    const name = document.createElement('div');
+    name.className = 'strip-name';
+    name.textContent = channel.name || 'CH ' + channel.id;
+    name.addEventListener('click', () => openChannelDetail(channel.id));
+
+    const meter = document.createElement('div');
+    meter.className = 'strip-meter';
+    const meterFill = document.createElement('i');
+    const level = (data.levels && data.levels[channel.id]) || 0;
+    meterFill.style.width = Math.round(level * 100) + '%';
+    meter.appendChild(meterFill);
+
+    const faderWrap = document.createElement('div');
+    faderWrap.className = 'strip-fader-wrap';
+    const fader = document.createElement('input');
+    fader.type = 'range';
+    fader.className = 'strip-fader';
+    fader.min = '0'; fader.max = '1'; fader.step = '0.01';
+    fader.value = String(channel.fader);
+    let timer = 0;
+    fader.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => consoleCmd({ action: 'fader', channel: channel.id, value: Number(fader.value) }), 60);
+    });
+    faderWrap.appendChild(fader);
+
+    const mute = document.createElement('button');
+    mute.className = 'strip-mute' + (channel.on ? '' : ' off');
+    mute.textContent = channel.on ? 'MUTE' : 'ВКЛ';
+    mute.addEventListener('click', () => {
+      const value = !channel.on;
+      consoleCmd({ action: 'mute', channel: channel.id, value });
+      channel.on = value;
+      mute.className = 'strip-mute' + (value ? '' : ' off');
+      mute.textContent = value ? 'MUTE' : 'ВКЛ';
+    });
+
+    strip.append(color, num, name, meter, faderWrap, mute);
+    wrap.appendChild(strip);
+  });
+  return wrap;
+}
+
 function renderConsole() {
   const list = $('#conList');
   const status = $('#conStatus');
@@ -2316,6 +2410,23 @@ function renderConsole() {
 
   const source = consoleTab === 'dcas' ? (data.dcas || []) : consoleTab === 'buses' ? (data.buses || []) : data.channels;
   const prefix = consoleTab === 'dcas' ? 'dca_' : consoleTab === 'buses' ? 'bus_' : '';
+  renderMuteGroups(data);
+  if (consoleTab === 'layer' || (consoleTab === 'channels' && consoleMode === 'strips')) {
+    list.innerHTML = '';
+    if (consoleMode === 'strips' || consoleTab === 'layer') {
+      const layerIds = consoleLayer();
+      const chosen = consoleTab === 'layer'
+        ? layerIds.map((id) => (data.channels || []).find((channel) => channel.id === String(id))).filter(Boolean)
+        : (data.channels || []).filter((channel) => channel.index > consoleBank * 16 && channel.index <= (consoleBank + 1) * 16);
+      if (!chosen.length) {
+        list.innerHTML = '<div class="muted-text">Слой пуст — отметьте каналы звездой в разделе «Каналы».</div>';
+        return;
+      }
+      list.appendChild(renderConsoleStrips(chosen, data));
+      return;
+    }
+  }
+
   const visible = consoleTab === 'channels'
     ? source.filter((channel) => channel.index > consoleBank * 16 && channel.index <= (consoleBank + 1) * 16)
     : source.slice(0, consoleTab === 'dcas' ? 8 : 16);
@@ -2375,7 +2486,20 @@ function renderConsole() {
       timer = setTimeout(() => consoleCmd({ action: prefix + 'fader', channel: channel.id, value: Number(fader.value) }), 60);
     });
 
-    row.append(num, name, mute, fader);
+    if (consoleTab === 'channels') {
+      const star = document.createElement('button');
+      star.className = 'svc-btn';
+      const inLayer = consoleLayer().includes(String(channel.id));
+      star.textContent = inLayer ? '★' : '☆';
+      star.title = 'В слой';
+      star.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleConsoleLayer(channel.id);
+      });
+      row.append(num, name, star, mute, fader);
+    } else {
+      row.append(num, name, mute, fader);
+    }
     list.appendChild(row);
   });
 }
@@ -4366,7 +4490,15 @@ function initLyrics() {
   $('#songUrl').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') loadSong();
   });
-  $$('#conBank .seg').forEach((button) => {
+  $$('#conBank .seg[data-mode]').forEach((button) => {
+    button.addEventListener('click', () => {
+      consoleMode = button.dataset.mode || 'list';
+      $$('#conBank .seg[data-mode]').forEach((item) => item.classList.toggle('active', item === button));
+      renderConsole();
+    });
+  });
+
+  $$('#conBank .seg[data-bank]').forEach((button) => {
     button.addEventListener('click', () => {
       consoleBank = Number(button.dataset.bank) || 0;
       $$('#conBank .seg').forEach((item) => item.classList.toggle('active', item === button));
