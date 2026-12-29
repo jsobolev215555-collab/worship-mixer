@@ -13,6 +13,7 @@ function padString(value) {
 function encodeMessage(address, args = []) {
   const tags = ',' + args.map((arg) => {
     if (typeof arg === 'string') return 's';
+    if (Buffer.isBuffer(arg)) return 'b';
     if (typeof arg === 'boolean') return 'i';
     if (Number.isInteger(arg)) return 'i';
     return 'f';
@@ -21,9 +22,15 @@ function encodeMessage(address, args = []) {
   for (const arg of args) {
     if (typeof arg === 'string') {
       chunks.push(padString(arg));
+    } else if (Buffer.isBuffer(arg)) {
+      const head = Buffer.alloc(4);
+      head.writeInt32BE(arg.length);
+      const extra = arg.length % 4 === 0 ? 0 : 4 - (arg.length % 4);
+      chunks.push(head, arg, Buffer.alloc(extra));
     } else {
       const buf = Buffer.alloc(4);
-      if (typeof arg === 'boolean' || Number.isInteger(arg)) buf.writeInt32BE(Number(arg) ? 1 : 0);
+      if (typeof arg === 'boolean') buf.writeInt32BE(arg ? 1 : 0);
+      else if (Number.isInteger(arg)) buf.writeInt32BE(arg);
       else buf.writeFloatBE(arg);
       chunks.push(buf);
     }
@@ -55,6 +62,14 @@ function parseMessage(buffer) {
       if (offset + 4 > buffer.length) break;
       args.push(buffer.readFloatBE(offset));
       offset += 4;
+    } else if (tag === 'b') {
+      if (offset + 4 > buffer.length) break;
+      const size = buffer.readInt32BE(offset);
+      offset += 4;
+      if (size < 0 || offset + size > buffer.length) break;
+      args.push(buffer.subarray(offset, offset + size));
+      offset += size;
+      while (offset % 4 !== 0) offset += 1;
     } else if (tag === 's') {
       args.push(readString() || '');
     } else if (tag === 'T') {
@@ -90,6 +105,9 @@ class X32Console {
     this.channels = new Map();
     this.dcas = new Map();
     this.buses = new Map();
+    this.levels = {};
+    this.sends = {};
+    this.sceneNames = {};
     this.ensureChannels();
   }
 
@@ -120,6 +138,12 @@ class X32Console {
     this.state.dcas = [...this.dcas.values()].map((item) => ({ ...item })).sort((a, b) => a.index - b.index);
     this.state.buses = [...this.buses.values()].map((item) => ({ ...item })).sort((a, b) => a.index - b.index);
     this.state.main = { ...this.main };
+    this.state.levels = { ...this.levels };
+    this.state.sends = this.sends;
+    this.state.scenes = Array.from({ length: 16 }, (_, index) => ({
+      index: index + 1,
+      name: this.sceneNames[index + 1] || 'Сцена ' + (index + 1),
+    }));
   }
 
   publish() {
@@ -153,6 +177,7 @@ class X32Console {
     socket.bind(0, () => {
       this.send('/xinfo');
       this.send('/xremote');
+      this.send('/batchsubscribe', ['mtrs', '/meters/1', 0, 0, 0]);
       this.timer = setInterval(() => {
         this.send('/xremote');
         this.state.connected = this.state.lastSeen > 0 && Date.now() - this.state.lastSeen < 15000;
@@ -196,6 +221,11 @@ class X32Console {
       this.publish();
       return;
     }
+    if (address.startsWith('/meters/')) {
+      const blob = args.find((arg) => Buffer.isBuffer(arg));
+      if (blob) this.handleMeters(blob);
+      return;
+    }
     const channelMatch = address.match(/^\/ch\/(\d{2})\/(.+)$/);
     if (channelMatch) {
       const id = channelMatch[1];
@@ -205,6 +235,16 @@ class X32Console {
       if (param === 'config/name') { channel.name = String(args[0] || '').trim() || channel.name; channel.seen = true; this.publish(); return; }
       if (param === 'mix/on') { channel.on = Number(args[0]) > 0; channel.seen = true; this.publish(); return; }
       if (param === 'mix/fader') { channel.fader = Number(args[0]); channel.seen = true; this.publish(); return; }
+      const sendMatch = param.match(/^mix\/(\d{2})\/(level|on)$/);
+      if (sendMatch) {
+        const bus = sendMatch[1];
+        this.sends[id] = this.sends[id] || {};
+        this.sends[id][bus] = this.sends[id][bus] || {};
+        if (sendMatch[2] === 'level') this.sends[id][bus].level = Number(args[0]);
+        else this.sends[id][bus].on = Number(args[0]) > 0;
+        this.publish();
+        return;
+      }
       return;
     }
     const dcaMatch = address.match(/^\/dca\/(\d{2})\/(.+)$/);
@@ -274,6 +314,62 @@ class X32Console {
     const clamped = Math.max(0, Math.min(1, Number(value)));
     if (item) { item.fader = clamped; this.publish(); }
     this.send(`/bus/${String(id).padStart(2, '0')}/mix/fader`, [clamped]);
+  }
+
+  handleMeters(blob) {
+    const decoded = [];
+    const read = (little, offset) => (little ? blob.readInt16LE(offset) : blob.readInt16BE(offset));
+    let little = true;
+    for (const endian of [true, false]) {
+      if (blob.length < 4) continue;
+      const count = endian ? blob.readUInt32LE(0) : blob.readUInt32BE(0);
+      if (count > 0 && count <= 64 && 4 + count * 2 <= blob.length) { little = endian; break; }
+    }
+    const count = little ? blob.readUInt32LE(0) : blob.readUInt32BE(0);
+    const total = Math.min(count, 64, Math.floor((blob.length - 4) / 2));
+    for (let i = 0; i < total; i += 1) {
+      const raw = read(little, 4 + i * 2);
+      let db = raw / 256;
+      if (!Number.isFinite(db) || db < -80) db = -80;
+      if (db > 6) db = 6;
+      decoded.push(Math.max(0, Math.min(1, 10 ** (db / 20))));
+    }
+    decoded.forEach((value, index) => {
+      const id = String(index + 1).padStart(2, '0');
+      this.levels[id] = Number(value.toFixed(3));
+    });
+    this.publish();
+  }
+
+  recallScene(index) {
+    const value = Math.max(0, Math.min(99, Number(index)));
+    this.send('/-action/goscene', [value]);
+  }
+
+  setSendLevel(channel, bus, value) {
+    const ch = String(channel).padStart(2, '0');
+    const bs = String(bus).padStart(2, '0');
+    const clamped = Math.max(0, Math.min(1, Number(value)));
+    this.sends[ch] = this.sends[ch] || {};
+    this.sends[ch][bs] = this.sends[ch][bs] || {};
+    this.sends[ch][bs].level = clamped;
+    this.publish();
+    this.send(`/ch/${ch}/mix/${bs}/level`, [clamped]);
+  }
+
+  setSendOn(channel, bus, on) {
+    const ch = String(channel).padStart(2, '0');
+    const bs = String(bus).padStart(2, '0');
+    this.sends[ch] = this.sends[ch] || {};
+    this.sends[ch][bs] = this.sends[ch][bs] || {};
+    this.sends[ch][bs].on = Boolean(on);
+    this.publish();
+    this.send(`/ch/${ch}/mix/${bs}/on`, [on ? 1 : 0]);
+  }
+
+  setSceneNames(names) {
+    this.sceneNames = names && typeof names === 'object' ? names : {};
+    this.publish();
   }
 
   setMainOn(on) {

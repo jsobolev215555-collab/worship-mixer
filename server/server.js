@@ -937,6 +937,14 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (pathname === '/api/console/scene-names' && req.method === 'POST') {
+    let body = {};
+    try { body = await readBody(req); } catch { body = {}; }
+    mixConsole.setSceneNames(body && body.names);
+    sendJson(res, 200, { ok: true, console: mixConsole.snapshot() });
+    return;
+  }
+
   if (pathname === '/api/console/cmd' && req.method === 'POST') {
     let body = {};
     try { body = await readBody(req); } catch { body = {}; }
@@ -950,6 +958,9 @@ const server = http.createServer(async (req, res) => {
     else if (action === 'dca_fader') mixConsole.setDcaFader(channel, Number(body.value));
     else if (action === 'bus_mute') mixConsole.setBusOn(channel, Boolean(body.value));
     else if (action === 'bus_fader') mixConsole.setBusFader(channel, Number(body.value));
+    else if (action === 'scene') mixConsole.recallScene(Number(body.value));
+    else if (action === 'send') mixConsole.setSendLevel(channel, String(body.bus || '01').padStart(2, '0'), Number(body.value));
+    else if (action === 'send_on') mixConsole.setSendOn(channel, String(body.bus || '01').padStart(2, '0'), Boolean(body.value));
     else {
       sendJson(res, 400, { ok: false, error: 'unknown action' });
       return;

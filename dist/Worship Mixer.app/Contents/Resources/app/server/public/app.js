@@ -1525,6 +1525,7 @@ function updateNext() {
 
 let consoleState = null;
 let consoleTab = 'channels';
+let consoleSendChannel = '01';
 
 async function consoleCmd(payload) {
   try {
@@ -1550,6 +1551,85 @@ function renderConsole() {
     list.innerHTML = '<div class="muted-text">Введите IP пульта и нажмите «Подключиться».</div>';
     return;
   }
+  if (consoleTab === 'scenes') {
+    list.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'con-scenes';
+    (data.scenes || []).forEach((scene) => {
+      const button = document.createElement('button');
+      button.className = 'con-scene';
+      button.textContent = scene.index + '. ' + scene.name;
+      button.addEventListener('click', () => {
+        consoleCmd({ action: 'scene', value: scene.index - 1 });
+        toast('Сцена: ' + scene.name);
+      });
+      let hold = 0;
+      button.addEventListener('pointerdown', () => {
+        hold = setTimeout(async () => {
+          const name = window.prompt('Название сцены ' + scene.index, scene.name);
+          if (name === null) return;
+          const names = {};
+          (data.scenes || []).forEach((item) => { names[item.index] = item.index === scene.index ? name : item.name; });
+          try {
+            const result = await api('/api/console/scene-names', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ names }),
+            });
+            if (result && result.console) consoleState = result.console;
+          } catch { /* ignore */ }
+          renderConsole();
+        }, 700);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => button.addEventListener(ev, () => clearTimeout(hold)));
+      grid.appendChild(button);
+    });
+    list.appendChild(grid);
+    return;
+  }
+
+  if (consoleTab === 'sends') {
+    list.innerHTML = '';
+    const picker = document.createElement('select');
+    picker.className = 'con-host';
+    (data.channels || []).slice(0, 32).forEach((channel) => {
+      const option = document.createElement('option');
+      option.value = channel.id;
+      option.textContent = channel.id + ' · ' + (channel.name || 'CH ' + channel.id);
+      if (channel.id === consoleSendChannel) option.selected = true;
+      picker.appendChild(option);
+    });
+    picker.addEventListener('change', () => {
+      consoleSendChannel = picker.value;
+      renderConsole();
+    });
+    list.appendChild(picker);
+    const sends = (data.sends && data.sends[consoleSendChannel]) || {};
+    for (let bus = 1; bus <= 16; bus += 1) {
+      const id = String(bus).padStart(2, '0');
+      const row = document.createElement('div');
+      row.className = 'con-row';
+      const num = document.createElement('span');
+      num.className = 'con-num';
+      num.textContent = id;
+      const name = document.createElement('span');
+      name.className = 'con-name';
+      name.textContent = ((data.buses || []).find((item) => item.id === id) || {}).name || 'BUS ' + id;
+      const fader = document.createElement('input');
+      fader.type = 'range';
+      fader.className = 'con-slot';
+      fader.min = '0'; fader.max = '1'; fader.step = '0.01';
+      fader.value = String((sends[id] && sends[id].level !== undefined) ? sends[id].level : 0.75);
+      let timer = 0;
+      fader.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => consoleCmd({ action: 'send', channel: consoleSendChannel, bus: id, value: Number(fader.value) }), 60);
+      });
+      row.append(num, name, fader);
+      list.appendChild(row);
+    }
+    return;
+  }
+
   const source = consoleTab === 'dcas' ? (data.dcas || []) : consoleTab === 'buses' ? (data.buses || []) : data.channels;
   const prefix = consoleTab === 'dcas' ? 'dca_' : consoleTab === 'buses' ? 'bus_' : '';
   const visible = consoleTab === 'channels'
@@ -1567,6 +1647,16 @@ function renderConsole() {
     const name = document.createElement('span');
     name.className = 'con-name';
     name.textContent = channel.name || 'CH ' + channel.id;
+
+    if (consoleTab === 'channels') {
+      const meter = document.createElement('span');
+      meter.className = 'con-level';
+      const fill = document.createElement('i');
+      const level = (data.levels && data.levels[channel.id]) || 0;
+      fill.style.width = Math.round(level * 100) + '%';
+      meter.appendChild(fill);
+      name.appendChild(meter);
+    }
 
     const mute = document.createElement('button');
     mute.className = 'con-mute' + (channel.on ? '' : ' off');

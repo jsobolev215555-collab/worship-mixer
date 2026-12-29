@@ -1943,3 +1943,33 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
 
 .con-tabs { padding: 0; }
 .con-tabs .seg { padding: 7px 12px; font-size: 13px; }
+
+/* сцены и индикаторы уровня */
+.con-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.con-scene {
+  padding: 14px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.con-scene:active { border-color: var(--accent); }
+.con-level {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.con-level i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--green);
+  transition: width 0.12s linear;
+}
