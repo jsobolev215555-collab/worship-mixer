@@ -1547,13 +1547,20 @@ function exitServiceMode() {
   document.body.classList.remove('svc-mode');
 }
 
+function idleDelay() {
+  const value = Number(settings.svcIdle);
+  if (Number.isFinite(value) && value > 0) return value * 1000;
+  return 4000;
+}
+
 function scheduleServiceMode() {
   clearTimeout(svcModeTimer);
   exitServiceMode();
   if (currentView !== 'lyrics') return;
+  if (Number(settings.svcIdle) === 0) return;
   svcModeTimer = setTimeout(() => {
     if (currentView === 'lyrics') document.body.classList.add('svc-mode');
-  }, 6000);
+  }, idleDelay());
 }
 
 /* ------------------------------------------------------------------ views */
@@ -1735,6 +1742,8 @@ function openSettings() {
   $('#optReadOnly').checked = readOnly;
   renderUrls();
   $('#optSetlistSource').value = settings.setlistSource || 'auto';
+  const idleSelect = $('#optIdle');
+  if (idleSelect) idleSelect.value = String(Number(settings.svcIdle) || 4);
   const connBannerBox = $('#optConnBanner');
   if (connBannerBox) connBannerBox.checked = Boolean(settings.connBanner);
   $('#optShowEmpty').checked = Boolean(settings.showEmptyScenes);
@@ -2996,6 +3005,58 @@ function renderSvcAddList() {
   });
 }
 
+let serviceDragMoved = false;
+
+function attachServiceDrag(row) {
+  let startY = 0;
+  let active = false;
+  let dragging = false;
+
+  const onMove = (event) => {
+    if (!active) return;
+    const dy = event.clientY - startY;
+    if (!dragging && Math.abs(dy) < 10) return;
+    if (!dragging) { dragging = true; row.classList.add('dragging'); }
+    const list = $('#serviceList');
+    if (!list) return;
+    const items = [...list.querySelectorAll('.svc-item')];
+    const index = items.indexOf(row);
+    const height = row.offsetHeight || 44;
+    const rect = row.getBoundingClientRect();
+    const next = items[index + 1];
+    const prev = items[index - 1];
+    if (next && rect.bottom > next.getBoundingClientRect().bottom - height * 0.3) {
+      list.insertBefore(next, row);
+    } else if (prev && rect.top < prev.getBoundingClientRect().top + height * 0.3) {
+      list.insertBefore(row, prev);
+    }
+  };
+
+  const onUp = () => {
+    row.classList.remove('dragging');
+    if (dragging) {
+      serviceDragMoved = true;
+      const order = [...$('#serviceList').querySelectorAll('.svc-item')].map((el) => el.dataset.id);
+      saveService(order);
+    }
+    active = false;
+    dragging = false;
+    row.removeEventListener('pointermove', onMove);
+    row.removeEventListener('pointerup', onUp);
+    row.removeEventListener('pointercancel', onUp);
+  };
+
+  row.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.svc-btn')) return;
+    active = true;
+    dragging = false;
+    startY = event.clientY;
+    row.addEventListener('pointermove', onMove);
+    row.addEventListener('pointerup', onUp);
+    row.addEventListener('pointercancel', onUp);
+  });
+}
+
 function renderService() {
   const box = $('#serviceList');
   if (!box) return;
@@ -3009,6 +3070,7 @@ function renderService() {
     const song = songLibrary.find((item) => String(item.id) === String(id));
     const row = document.createElement('div');
     row.className = 'svc-item';
+    row.dataset.id = String(id);
 
     const num = document.createElement('span');
     num.className = 'svc-num';
@@ -3018,6 +3080,7 @@ function renderService() {
     name.className = 'svc-name';
     name.textContent = song ? (song.title || 'Без названия') : '(песни нет в библиотеке)';
     name.addEventListener('click', () => {
+      if (serviceDragMoved) { serviceDragMoved = false; return; }
       if (!song) { toast('Песни нет в библиотеке'); return; }
       openLibrarySong(song);
       $$('.lyr-panel').forEach((item) => item.classList.remove('open'));
@@ -3047,6 +3110,7 @@ function renderService() {
     });
 
     row.append(num, name, up, down, del);
+    attachServiceDrag(row);
     box.appendChild(row);
   });
 }
@@ -3323,6 +3387,15 @@ function initLyrics() {
       if (!dock) return;
       const collapsed = dock.classList.toggle('collapsed');
       mixerToggle.textContent = collapsed ? 'Микшер ▸' : 'Микшер ▾';
+    });
+  }
+
+  const idleSelect = $('#optIdle');
+  if (idleSelect) {
+    idleSelect.addEventListener('change', () => {
+      settings.svcIdle = Number(idleSelect.value);
+      saveSettings();
+      scheduleServiceMode();
     });
   }
 

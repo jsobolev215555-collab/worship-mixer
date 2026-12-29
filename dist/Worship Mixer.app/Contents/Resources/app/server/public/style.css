@@ -2,8 +2,8 @@
   --bg: #070a0f;
   --bg-elev: #0e141c;
   --bg-elev-2: #151d28;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.16);
+  --line: rgba(255, 255, 255, 0.065);
+  --line-strong: rgba(255, 255, 255, 0.13);
   --text: #e9eef6;
   --text-dim: #8b9bb0;
   --accent: #f59e0b;
@@ -1915,3 +1915,15 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
   cursor: pointer;
 }
 .svc-add-btn.added { border-color: var(--line); color: var(--text-dim); }
+
+/* перетаскивание в списке служения */
+.svc-item { touch-action: pan-y; }
+.svc-item.dragging {
+  border-color: var(--accent);
+  opacity: 0.85;
+}
+
+/* чуть спокойнее мелкие подписи */
+.mix-handle { text-transform: none; letter-spacing: 0.02em; font-size: 12px; opacity: 0.85; }
+.lyr-tab { font-weight: 500; }
+.lyr-svcpos { opacity: 0.8; }
