@@ -197,6 +197,7 @@ class X32Console {
       this.send('/xinfo');
       this.send('/xremote');
       this.send('/batchsubscribe', ['mtrs', '/meters/1', 0, 0, 0]);
+      this.send('/batchsubscribe', ['mtrs', '/meters/2', 0, 0, 0]);
       this.timer = setInterval(() => {
         this.send('/xremote');
         this.state.connected = this.state.lastSeen > 0 && Date.now() - this.state.lastSeen < 15000;
@@ -242,7 +243,10 @@ class X32Console {
     }
     if (address.startsWith('/meters/')) {
       const blob = args.find((arg) => Buffer.isBuffer(arg));
-      if (blob) this.handleMeters(blob);
+      if (blob) {
+        const block = Number((address.match(/\/meters\/(\d+)/) || [])[1] || 1);
+        this.handleMeters(blob, (block - 1) * 16);
+      }
       return;
     }
     const channelMatch = address.match(/^\/ch\/(\d{2})\/(.+)$/);
@@ -342,7 +346,7 @@ class X32Console {
     this.send(`/bus/${String(id).padStart(2, '0')}/mix/fader`, [clamped]);
   }
 
-  handleMeters(blob) {
+  handleMeters(blob, offset = 0) {
     const decoded = [];
     const read = (little, offset) => (little ? blob.readInt16LE(offset) : blob.readInt16BE(offset));
     let little = true;
@@ -361,7 +365,9 @@ class X32Console {
       decoded.push(Math.max(0, Math.min(1, 10 ** (db / 20))));
     }
     decoded.forEach((value, index) => {
-      const id = String(index + 1).padStart(2, '0');
+      const channelIndex = offset + index + 1;
+      if (channelIndex > 32) return;
+      const id = String(channelIndex).padStart(2, '0');
       this.levels[id] = Number(value.toFixed(3));
     });
     this.publish();

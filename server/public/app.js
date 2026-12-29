@@ -1526,6 +1526,7 @@ function updateNext() {
 let consoleState = null;
 let consoleTab = 'channels';
 let consoleSendChannel = '01';
+let consoleBank = 0;
 
 async function consoleCmd(payload) {
   try {
@@ -1645,6 +1646,8 @@ function renderConsole() {
     else if (data.connected) status.textContent = (data.name || 'пульт') + (data.model ? ' · ' + data.model : '') + ' — на связи';
     else status.textContent = 'нет ответа от ' + data.host;
   }
+  const bankRow = $('#conBank');
+  if (bankRow) bankRow.classList.toggle('hidden', consoleTab !== 'channels');
   if (!data || !Array.isArray(data.channels) || !data.channels.length) {
     list.innerHTML = '<div class="muted-text">Введите IP пульта и нажмите «Подключиться».</div>';
     return;
@@ -1731,7 +1734,7 @@ function renderConsole() {
   const source = consoleTab === 'dcas' ? (data.dcas || []) : consoleTab === 'buses' ? (data.buses || []) : data.channels;
   const prefix = consoleTab === 'dcas' ? 'dca_' : consoleTab === 'buses' ? 'bus_' : '';
   const visible = consoleTab === 'channels'
-    ? source.filter((channel) => channel.seen || channel.index <= 16)
+    ? source.filter((channel) => channel.index > consoleBank * 16 && channel.index <= (consoleBank + 1) * 16)
     : source.slice(0, consoleTab === 'dcas' ? 8 : 16);
   list.innerHTML = '';
   visible.forEach((channel) => {
@@ -3776,6 +3779,14 @@ function initLyrics() {
   $('#songUrl').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') loadSong();
   });
+  $$('#conBank .seg').forEach((button) => {
+    button.addEventListener('click', () => {
+      consoleBank = Number(button.dataset.bank) || 0;
+      $$('#conBank .seg').forEach((item) => item.classList.toggle('active', item === button));
+      renderConsole();
+    });
+  });
+
   $$('.con-tabs .seg').forEach((button) => {
     button.addEventListener('click', () => {
       consoleTab = button.dataset.con || 'channels';
