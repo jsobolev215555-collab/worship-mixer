@@ -1813,6 +1813,51 @@ function conSheetSection(parent, title, build) {
 /* ---------------- полноэкранный эквалайзер ---------------- */
 
 let eqSession = null;
+let rtaState = { enabled: false, analyser: null, ctx: null, stream: null, raf: 0, data: null };
+
+async function toggleRta() {
+  if (rtaState.enabled) {
+    stopRta();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.82;
+    source.connect(analyser);
+    rtaState = {
+      enabled: true,
+      analyser,
+      ctx,
+      stream,
+      raf: 0,
+      data: new Uint8Array(analyser.frequencyBinCount),
+    };
+    const loop = () => {
+      if (!rtaState.enabled) return;
+      eqDraw();
+      rtaState.raf = requestAnimationFrame(loop);
+    };
+    loop();
+    toast('RTA включён — микрофон');
+  } catch (error) {
+    toast('Микрофон недоступен: нужен HTTPS и разрешение');
+  }
+}
+
+function stopRta() {
+  rtaState.enabled = false;
+  if (rtaState.raf) cancelAnimationFrame(rtaState.raf);
+  if (rtaState.stream) rtaState.stream.getTracks().forEach((track) => track.stop());
+  if (rtaState.ctx) { try { rtaState.ctx.close(); } catch { /* ignore */ } }
+  rtaState = { enabled: false, analyser: null, ctx: null, stream: null, raf: 0, data: null };
+  eqDraw();
+}
 
 function eqBandDefaults(band) {
   return [100, 400, 1600, 6000][band - 1] || 1000;
@@ -1854,6 +1899,7 @@ function openEqFull(id) {
 function closeEqFull() {
   const screen = $('#eqScreen');
   if (screen) screen.classList.add('hidden');
+  if (rtaState.enabled) stopRta();
   eqSession = null;
 }
 
@@ -1929,6 +1975,26 @@ function eqDraw() {
     for (const band of eqSession.bands) sum += eqPeakDb(freq, band.f, band.g, band.q);
     return sum;
   };
+
+  if (rtaState.enabled && rtaState.analyser) {
+    const analyser = rtaState.analyser;
+    const data = rtaState.data;
+    analyser.getByteFrequencyData(data);
+    const binHz = (rtaState.ctx.sampleRate || 48000) / analyser.fftSize;
+    ctx.beginPath();
+    ctx.moveTo(padding.left, padding.top + plotH);
+    for (let px = 0; px <= plotW; px += 1) {
+      const freq = 20 * Math.pow(20000 / 20, px / plotW);
+      const bin = Math.max(0, Math.min(data.length - 1, Math.round(freq / binHz)));
+      const value = data[bin] / 255;
+      const db = -60 + value * 66;
+      ctx.lineTo(padding.left + px, yOf(db));
+    }
+    ctx.lineTo(padding.left + plotW, padding.top + plotH);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(34,197,94,0.22)';
+    ctx.fill();
+  }
 
   ctx.beginPath();
   for (let px = 0; px <= plotW; px += 1) {
@@ -2511,8 +2577,13 @@ function renderConsoleStrips(list, data) {
     meter.className = 'strip-meter';
     const meterFill = document.createElement('i');
     const level = (data.levels && data.levels[channel.id]) || 0;
-    meterFill.style.width = Math.round(level * 100) + '%';
+    meterFill.style.height = Math.round(level * 100) + '%';
     meter.appendChild(meterFill);
+
+    const eqButton = document.createElement('button');
+    eqButton.className = 'strip-eq';
+    eqButton.textContent = 'EQ';
+    eqButton.addEventListener('click', () => openEqFull(channel.id));
 
     const faderWrap = document.createElement('div');
     faderWrap.className = 'strip-fader-wrap';
@@ -2539,7 +2610,7 @@ function renderConsoleStrips(list, data) {
       mute.textContent = value ? 'MUTE' : 'ВКЛ';
     });
 
-    strip.append(color, num, name, meter, faderWrap, mute);
+    strip.append(color, num, name, eqButton, meter, faderWrap, mute);
     wrap.appendChild(strip);
   });
   return wrap;
@@ -4764,6 +4835,15 @@ function initLyrics() {
 
   const eqClose = $('#eqClose');
   if (eqClose) eqClose.addEventListener('click', closeEqFull);
+  const eqRta = $('#eqRta');
+  if (eqRta) {
+    eqRta.addEventListener('click', () => {
+      toggleRta();
+      eqRta.classList.toggle('on', rtaState.enabled);
+      setTimeout(() => eqRta.classList.toggle('on', rtaState.enabled), 600);
+    });
+  }
+
   const eqFlat = $('#eqFlat');
   if (eqFlat) {
     eqFlat.addEventListener('click', () => {
