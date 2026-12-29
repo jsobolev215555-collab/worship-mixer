@@ -961,6 +961,7 @@ const server = http.createServer(async (req, res) => {
     else if (action === 'scene') mixConsole.recallScene(Number(body.value));
     else if (action === 'send') mixConsole.setSendLevel(channel, String(body.bus || '01').padStart(2, '0'), Number(body.value));
     else if (action === 'send_on') mixConsole.setSendOn(channel, String(body.bus || '01').padStart(2, '0'), Boolean(body.value));
+    else if (action === 'param') mixConsole.setParam(channel, String(body.path || ''), body.value);
     else {
       sendJson(res, 400, { ok: false, error: 'unknown action' });
       return;

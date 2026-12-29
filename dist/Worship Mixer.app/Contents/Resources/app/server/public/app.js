@@ -1537,6 +1537,104 @@ async function consoleCmd(payload) {
   } catch { /* ignore */ }
 }
 
+function conSheetControl(parent, title, channel, path, min, max, step, value, unit) {
+  const row = document.createElement('div');
+  row.className = 'con-ctl';
+  const label = document.createElement('span');
+  label.className = 'con-ctl-label';
+  label.textContent = title;
+  const valueLabel = document.createElement('span');
+  valueLabel.className = 'con-ctl-value';
+  const show = (val) => {
+    const rounded = Math.round(Number(val) * 10) / 10;
+    valueLabel.textContent = rounded + (unit || '');
+  };
+  show(value);
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.min = String(min);
+  slider.max = String(max);
+  slider.step = String(step);
+  slider.value = String(value);
+  let timer = 0;
+  slider.addEventListener('input', () => {
+    show(slider.value);
+    clearTimeout(timer);
+    timer = setTimeout(() => consoleCmd({ action: 'param', channel, path, value: Number(slider.value) }), 70);
+  });
+  row.append(label, slider, valueLabel);
+  parent.appendChild(row);
+}
+
+function conSheetToggle(parent, title, channel, path, value) {
+  const row = document.createElement('label');
+  row.className = 'con-ctl con-ctl-bool';
+  const label = document.createElement('span');
+  label.className = 'con-ctl-label';
+  label.textContent = title;
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = Number(value) > 0;
+  box.addEventListener('change', () => {
+    consoleCmd({ action: 'param', channel, path, value: box.checked ? 1 : 0 });
+  });
+  row.append(label, box);
+  parent.appendChild(row);
+}
+
+function conSheetSection(parent, title, build) {
+  const section = document.createElement('div');
+  section.className = 'con-section';
+  const head = document.createElement('h3');
+  head.textContent = title;
+  section.appendChild(head);
+  build(section);
+  parent.appendChild(section);
+}
+
+function openChannelDetail(id) {
+  const channel = ((consoleState && consoleState.channels) || []).find((item) => item.id === id);
+  if (!channel) return;
+  const params = channel.params || {};
+  const val = (path, fallback) => (params[path] !== undefined ? Number(params[path]) : fallback);
+  const body = $('#conSheetBody');
+  if (!body) return;
+  $('#conSheetTitle').textContent = id + ' · ' + (channel.name || 'CH ' + id);
+  body.innerHTML = '';
+
+  conSheetSection(body, 'Преамп', (box) => {
+    conSheetControl(box, 'Гейн', id, 'preamp/gain', -12, 48, 0.5, val('preamp/gain', 0), ' дБ');
+    conSheetToggle(box, 'Low cut', id, 'preamp/hpon', val('preamp/hpon', 0));
+    conSheetControl(box, 'Low cut, Гц', id, 'preamp/hpf', 20, 400, 1, val('preamp/hpf', 80), ' Гц');
+    conSheetToggle(box, 'Фантом (+48V)', id, 'preamp/phantom', val('preamp/phantom', 0));
+  });
+
+  conSheetSection(body, 'Гейт', (box) => {
+    conSheetToggle(box, 'Включён', id, 'gate/on', val('gate/on', 0));
+    conSheetControl(box, 'Порог', id, 'gate/thr', -80, 0, 0.5, val('gate/thr', -60), ' дБ');
+    conSheetControl(box, 'Диапазон', id, 'gate/range', 3, 60, 1, val('gate/range', 20), ' дБ');
+  });
+
+  conSheetSection(body, 'Эквалайзер', (box) => {
+    conSheetToggle(box, 'Включён', id, 'eq/on', val('eq/on', 0));
+    for (let band = 1; band <= 4; band += 1) {
+      conSheetControl(box, 'Полоса ' + band + ', Гц', id, `eq/${band}/f`, 20, 20000, 10, val(`eq/${band}/f`, 100 * band), ' Гц');
+      conSheetControl(box, 'Полоса ' + band + ', дБ', id, `eq/${band}/g`, -15, 15, 0.5, val(`eq/${band}/g`, 0), ' дБ');
+      conSheetControl(box, 'Полоса ' + band + ', Q', id, `eq/${band}/q`, 0.3, 10, 0.1, val(`eq/${band}/q`, 1), '');
+    }
+  });
+
+  conSheetSection(body, 'Компрессор', (box) => {
+    conSheetToggle(box, 'Включён', id, 'dyn/on', val('dyn/on', 0));
+    conSheetControl(box, 'Порог', id, 'dyn/thr', -60, 0, 0.5, val('dyn/thr', -20), ' дБ');
+    conSheetControl(box, 'Соотношение', id, 'dyn/ratio', 1, 20, 0.5, val('dyn/ratio', 3), ':1');
+    conSheetControl(box, 'Атака', id, 'dyn/attack', 0, 120, 1, val('dyn/attack', 20), ' мс');
+    conSheetControl(box, 'Восстановление', id, 'dyn/release', 5, 1000, 5, val('dyn/release', 200), ' мс');
+  });
+
+  $('#conSheet').classList.remove('hidden');
+}
+
 function renderConsole() {
   const list = $('#conList');
   const status = $('#conStatus');
@@ -1647,6 +1745,10 @@ function renderConsole() {
     const name = document.createElement('span');
     name.className = 'con-name';
     name.textContent = channel.name || 'CH ' + channel.id;
+    if (consoleTab === 'channels') {
+      name.classList.add('con-name-link');
+      name.addEventListener('click', () => openChannelDetail(channel.id));
+    }
 
     if (consoleTab === 'channels') {
       const meter = document.createElement('span');
@@ -3681,6 +3783,9 @@ function initLyrics() {
       renderConsole();
     });
   });
+
+  const closeConSheet = $('#btnCloseConSheet');
+  if (closeConSheet) closeConSheet.addEventListener('click', () => $('#conSheet').classList.add('hidden'));
 
   const connectButton = $('#btnConConnect');
   if (connectButton) connectButton.addEventListener('click', connectConsole);

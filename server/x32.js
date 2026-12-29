@@ -115,7 +115,7 @@ class X32Console {
     for (let i = 1; i <= 32; i += 1) {
       const id = String(i).padStart(2, '0');
       if (!this.channels.has(id)) {
-        this.channels.set(id, { index: i, id, name: `CH ${id}`, on: true, fader: 0.75, seen: false });
+        this.channels.set(id, { index: i, id, name: `CH ${id}`, on: true, fader: 0.75, seen: false, params: {} });
       }
     }
     this.main = this.main || { on: true, fader: 0.75 };
@@ -149,6 +149,25 @@ class X32Console {
   publish() {
     this.syncState();
     try { this.onUpdate(this.snapshot()); } catch { /* ignore */ }
+  }
+
+  schedulePublish() {
+    if (this.publishTimer) return;
+    this.publishTimer = setTimeout(() => {
+      this.publishTimer = null;
+      this.publish();
+    }, 120);
+  }
+
+  setParam(channel, paramPath, value) {
+    const id = String(channel).padStart(2, '0');
+    const body = this.channels.get(id);
+    const clean = String(paramPath || '').replace(/^\/+/, '');
+    if (!body || !clean) return;
+    body.params = body.params || {};
+    body.params[clean] = typeof value === 'string' ? value : Number(value);
+    this.publish();
+    this.send(`/ch/${id}/${clean}`, [typeof value === 'string' ? value : Number(value)]);
   }
 
   snapshot() {
@@ -235,6 +254,13 @@ class X32Console {
       if (param === 'config/name') { channel.name = String(args[0] || '').trim() || channel.name; channel.seen = true; this.publish(); return; }
       if (param === 'mix/on') { channel.on = Number(args[0]) > 0; channel.seen = true; this.publish(); return; }
       if (param === 'mix/fader') { channel.fader = Number(args[0]); channel.seen = true; this.publish(); return; }
+      if (/^(preamp|gate|eq|dyn|lowcut|insert|config\/color|mix\/pan)/.test(param)) {
+        channel.params = channel.params || {};
+        channel.params[param] = typeof args[0] === 'string' ? args[0] : Number(args[0]);
+        channel.seen = true;
+        this.schedulePublish();
+        return;
+      }
       const sendMatch = param.match(/^mix\/(\d{2})\/(level|on)$/);
       if (sendMatch) {
         const bus = sendMatch[1];
