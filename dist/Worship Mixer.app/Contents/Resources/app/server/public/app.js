@@ -2148,6 +2148,228 @@ function eqUpdateChip() {
   });
 }
 
+/* ---------------- полноэкранные гейт и компрессор ---------------- */
+
+let dynSession = null;
+
+function openDynFull(id, kind) {
+  const channel = ((consoleState && consoleState.channels) || []).find((item) => item.id === id);
+  if (!channel) return;
+  const params = channel.params || {};
+  const val = (path, fallback) => (params[path] !== undefined ? Number(params[path]) : fallback);
+  const isGate = kind === 'gate';
+  dynSession = {
+    id,
+    kind,
+    name: channel.name || 'CH ' + id,
+    on: Number(val(`${kind}/on`, 0)) > 0,
+    thr: val(`${kind}/thr`, isGate ? -50 : -20),
+    ratio: val('dyn/ratio', 3),
+    range: val('gate/range', 20),
+    attack: val(`${kind}/attack`, 20),
+    release: val(`${kind}/release`, 200),
+    drag: null,
+  };
+  const title = $('#dynTitle');
+  if (title) title.textContent = (isGate ? 'Гейт · ' : 'Компрессор · ') + id + ' ' + dynSession.name;
+  const toggle = $('#dynToggle');
+  if (toggle) toggle.textContent = dynSession.on ? 'Вкл' : 'Выкл';
+  const screen = $('#dynScreen');
+  if (!screen) return;
+  screen.classList.remove('hidden');
+  requestAnimationFrame(() => {
+    dynAttach();
+    dynLayout();
+    dynFoot();
+    dynDraw();
+  });
+}
+
+function closeDynFull() {
+  const screen = $('#dynScreen');
+  if (screen) screen.classList.add('hidden');
+  dynSession = null;
+}
+
+function dynGeom() {
+  const canvas = $('#dynCanvas');
+  if (!canvas) return null;
+  const width = canvas.clientWidth || 800;
+  const height = canvas.clientHeight || 500;
+  const padding = { left: 52, right: 18, top: 18, bottom: 30 };
+  return {
+    canvas,
+    width,
+    height,
+    padding,
+    plotW: Math.max(40, width - padding.left - padding.right),
+    plotH: Math.max(40, height - padding.top - padding.bottom),
+  };
+}
+
+function dynLayout() {
+  const geo = dynGeom();
+  if (!geo) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  geo.canvas.width = Math.round(geo.width * dpr);
+  geo.canvas.height = Math.round(geo.height * dpr);
+  const ctx = geo.canvas.getContext && geo.canvas.getContext('2d');
+  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function dynTransfer(inputDb) {
+  if (!dynSession) return 0;
+  if (dynSession.kind === 'gate') {
+    if (inputDb < dynSession.thr) return Math.max(-60, dynSession.thr - dynSession.range + (inputDb - dynSession.thr) * 0.1);
+    return inputDb;
+  }
+  if (inputDb <= dynSession.thr) return inputDb;
+  return dynSession.thr + (inputDb - dynSession.thr) / Math.max(1, dynSession.ratio);
+}
+
+function dynDraw() {
+  if (!dynSession) return;
+  const geo = dynGeom();
+  if (!geo) return;
+  const ctx = geo.canvas.getContext && geo.canvas.getContext('2d');
+  if (!ctx) return;
+  const { width, height, padding, plotW, plotH } = geo;
+  const maxDb = 0;
+  const minDb = -60;
+  const xOf = (db) => padding.left + ((db - minDb) / (maxDb - minDb)) * plotW;
+  const yOf = (db) => padding.top + plotH - ((db - minDb) / (maxDb - minDb)) * plotH;
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#080c12';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.font = '12px -apple-system, sans-serif';
+  ctx.textBaseline = 'middle';
+  for (let db = 0; db >= -60; db -= 10) {
+    ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.moveTo(padding.left, yOf(db));
+    ctx.lineTo(padding.left + plotW, yOf(db));
+    ctx.moveTo(xOf(db), padding.top);
+    ctx.lineTo(xOf(db), padding.top + plotH);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.textAlign = 'right';
+    ctx.fillText(db + '', padding.left - 8, yOf(db));
+    ctx.textAlign = 'center';
+    ctx.fillText(db + '', xOf(db), padding.top + plotH + 14);
+  }
+
+  ctx.beginPath();
+  for (let px = 0; px <= plotW; px += 1) {
+    const inputDb = minDb + (px / plotW) * (maxDb - minDb);
+    const x = padding.left + px;
+    const y = yOf(Math.max(minDb, Math.min(maxDb, dynTransfer(inputDb))));
+    if (px === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = dynSession.on ? '#ffd54a' : 'rgba(255,213,74,0.35)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  const ty = yOf(dynSession.thr);
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(padding.left, ty);
+  ctx.lineTo(padding.left + plotW, ty);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.arc(xOf(dynSession.thr), ty, 12, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,213,74,0.25)';
+  ctx.fill();
+  ctx.strokeStyle = '#ffd54a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.textAlign = 'left';
+  ctx.font = '12px -apple-system, sans-serif';
+  ctx.fillText('вход, дБ', padding.left, height - 12);
+}
+
+function dynAttach() {
+  const canvas = $('#dynCanvas');
+  if (!canvas || canvas.dataset.bound) return;
+  canvas.dataset.bound = '1';
+  const move = (event) => {
+    if (!dynSession || !dynSession.drag) return;
+    const geo = dynGeom();
+    if (!geo) return;
+    const rect = canvas.getBoundingClientRect();
+    const y = event.clientY - rect.top;
+    const db = -60 + ((geo.padding.top + geo.plotH - y) / geo.plotH) * 60;
+    dynSession.thr = Math.max(-60, Math.min(0, Math.round(db * 2) / 2));
+    dynDraw();
+  };
+  const end = () => {
+    if (!dynSession || !dynSession.drag) return;
+    dynSession.drag = null;
+    consoleCmd({ action: 'param', channel: dynSession.id, path: `${dynSession.kind}/thr`, value: dynSession.thr });
+    dynFoot();
+  };
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!dynSession) return;
+    dynSession.drag = true;
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    move(event);
+  });
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+}
+
+function dynFoot() {
+  if (!dynSession) return;
+  const foot = $('#dynFoot');
+  if (!foot) return;
+  foot.innerHTML = '';
+  const rows = [
+    ['Порог, дБ', `${dynSession.kind}/thr`, -60, 0, 0.5, dynSession.thr],
+    dynSession.kind === 'gate'
+      ? ['Диапазон, дБ', 'gate/range', 3, 60, 1, dynSession.range]
+      : ['Соотношение', 'dyn/ratio', 1, 20, 0.5, dynSession.ratio],
+    ['Атака, мс', `${dynSession.kind}/attack`, 0, 120, 1, dynSession.attack],
+    ['Восстановление, мс', `${dynSession.kind}/release`, 5, 1000, 5, dynSession.release],
+  ];
+  rows.forEach(([label, path, min, max, step, value]) => {
+    const row = document.createElement('div');
+    row.className = 'eq-foot-row';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = String(min);
+    slider.max = String(max);
+    slider.step = String(step);
+    slider.value = String(value);
+    const out = document.createElement('span');
+    out.className = 'con-ctl-value';
+    out.textContent = String(Math.round(Number(value)));
+    let timer = 0;
+    slider.addEventListener('input', () => {
+      out.textContent = String(Math.round(Number(slider.value)));
+      if (path.endsWith('thr')) { dynSession.thr = Number(slider.value); dynDraw(); }
+      if (path.endsWith('ratio')) dynSession.ratio = Number(slider.value);
+      if (path.endsWith('range')) dynSession.range = Number(slider.value);
+      if (path.endsWith('attack')) dynSession.attack = Number(slider.value);
+      if (path.endsWith('release')) dynSession.release = Number(slider.value);
+      clearTimeout(timer);
+      timer = setTimeout(() => consoleCmd({ action: 'param', channel: dynSession.id, path, value: Number(slider.value) }), 70);
+    });
+    row.append(name, slider, out);
+    foot.appendChild(row);
+  });
+}
+
 function openChannelDetail(id) {
   const channel = ((consoleState && consoleState.channels) || []).find((item) => item.id === id);
   if (!channel) return;
@@ -2167,6 +2389,11 @@ function openChannelDetail(id) {
 
   conSheetSection(body, 'Гейт', (box) => {
     conSheetToggle(box, 'Включён', id, 'gate/on', val('gate/on', 0));
+    const gateButton = document.createElement('button');
+    gateButton.className = 'ghost wide';
+    gateButton.textContent = 'Открыть гейт на весь экран';
+    gateButton.addEventListener('click', () => openDynFull(id, 'gate'));
+    box.appendChild(gateButton);
     conSheetControl(box, 'Порог', id, 'gate/thr', -80, 0, 0.5, val('gate/thr', -60), ' дБ');
     conSheetControl(box, 'Диапазон', id, 'gate/range', 3, 60, 1, val('gate/range', 20), ' дБ');
   });
@@ -2211,6 +2438,11 @@ function openChannelDetail(id) {
 
   conSheetSection(body, 'Компрессор', (box) => {
     conSheetToggle(box, 'Включён', id, 'dyn/on', val('dyn/on', 0));
+    const dynButton = document.createElement('button');
+    dynButton.className = 'ghost wide';
+    dynButton.textContent = 'Открыть компрессор на весь экран';
+    dynButton.addEventListener('click', () => openDynFull(id, 'dyn'));
+    box.appendChild(dynButton);
     conSheetControl(box, 'Порог', id, 'dyn/thr', -60, 0, 0.5, val('dyn/thr', -20), ' дБ');
     conSheetControl(box, 'Соотношение', id, 'dyn/ratio', 1, 20, 0.5, val('dyn/ratio', 3), ':1');
     conSheetControl(box, 'Атака', id, 'dyn/attack', 0, 120, 1, val('dyn/attack', 20), ' мс');
@@ -4512,6 +4744,22 @@ function initLyrics() {
       $$('.con-tabs .seg').forEach((item) => item.classList.toggle('active', item === button));
       renderConsole();
     });
+  });
+
+  const dynClose = $('#dynClose');
+  if (dynClose) dynClose.addEventListener('click', closeDynFull);
+  const dynToggle = $('#dynToggle');
+  if (dynToggle) {
+    dynToggle.addEventListener('click', () => {
+      if (!dynSession) return;
+      dynSession.on = !dynSession.on;
+      dynToggle.textContent = dynSession.on ? 'Вкл' : 'Выкл';
+      dynDraw();
+      consoleCmd({ action: 'param', channel: dynSession.id, path: `${dynSession.kind}/on`, value: dynSession.on ? 1 : 0 });
+    });
+  }
+  window.addEventListener('resize', () => {
+    if (dynSession) { dynLayout(); dynDraw(); }
   });
 
   const eqClose = $('#eqClose');
