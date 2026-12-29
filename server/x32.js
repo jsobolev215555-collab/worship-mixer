@@ -88,6 +88,8 @@ class X32Console {
       channels: [],
     };
     this.channels = new Map();
+    this.dcas = new Map();
+    this.buses = new Map();
     this.ensureChannels();
   }
 
@@ -99,6 +101,14 @@ class X32Console {
       }
     }
     this.main = this.main || { on: true, fader: 0.75 };
+    for (let i = 1; i <= 8; i += 1) {
+      const id = String(i).padStart(2, '0');
+      if (!this.dcas.has(id)) this.dcas.set(id, { index: i, id, name: `DCA ${i}`, on: true, fader: 0.75, seen: false });
+    }
+    for (let i = 1; i <= 16; i += 1) {
+      const id = String(i).padStart(2, '0');
+      if (!this.buses.has(id)) this.buses.set(id, { index: i, id, name: `BUS ${i}`, on: true, fader: 0.75, seen: false });
+    }
     this.syncState();
   }
 
@@ -107,6 +117,8 @@ class X32Console {
       .map((channel) => ({ ...channel }))
       .sort((a, b) => a.index - b.index);
     this.state.channels = channels;
+    this.state.dcas = [...this.dcas.values()].map((item) => ({ ...item })).sort((a, b) => a.index - b.index);
+    this.state.buses = [...this.buses.values()].map((item) => ({ ...item })).sort((a, b) => a.index - b.index);
     this.state.main = { ...this.main };
   }
 
@@ -195,6 +207,26 @@ class X32Console {
       if (param === 'mix/fader') { channel.fader = Number(args[0]); channel.seen = true; this.publish(); return; }
       return;
     }
+    const dcaMatch = address.match(/^\/dca\/(\d{2})\/(.+)$/);
+    if (dcaMatch) {
+      const item = this.dcas.get(dcaMatch[1]);
+      if (!item) return;
+      const param = dcaMatch[2];
+      if (param === 'config/name') { item.name = String(args[0] || '').trim() || item.name; item.seen = true; this.publish(); return; }
+      if (param === 'mix/on') { item.on = Number(args[0]) > 0; item.seen = true; this.publish(); return; }
+      if (param === 'mix/fader') { item.fader = Number(args[0]); item.seen = true; this.publish(); return; }
+      return;
+    }
+    const busMatch = address.match(/^\/bus\/(\d{2})\/(.+)$/);
+    if (busMatch) {
+      const item = this.buses.get(busMatch[1]);
+      if (!item) return;
+      const param = busMatch[2];
+      if (param === 'config/name') { item.name = String(args[0] || '').trim() || item.name; item.seen = true; this.publish(); return; }
+      if (param === 'mix/on') { item.on = Number(args[0]) > 0; item.seen = true; this.publish(); return; }
+      if (param === 'mix/fader') { item.fader = Number(args[0]); item.seen = true; this.publish(); return; }
+      return;
+    }
     if (address === '/main/st/mix/on') { this.main.on = Number(args[0]) > 0; this.publish(); return; }
     if (address === '/main/st/mix/fader') { this.main.fader = Number(args[0]); this.publish(); }
   }
@@ -216,6 +248,32 @@ class X32Console {
       this.publish();
     }
     this.send(`/ch/${id}/mix/fader`, [clamped]);
+  }
+
+  setDcaOn(id, on) {
+    const item = this.dcas.get(String(id).padStart(2, '0'));
+    if (item) { item.on = Boolean(on); this.publish(); }
+    this.send(`/dca/${String(id).padStart(2, '0')}/mix/on`, [on ? 1 : 0]);
+  }
+
+  setDcaFader(id, value) {
+    const item = this.dcas.get(String(id).padStart(2, '0'));
+    const clamped = Math.max(0, Math.min(1, Number(value)));
+    if (item) { item.fader = clamped; this.publish(); }
+    this.send(`/dca/${String(id).padStart(2, '0')}/mix/fader`, [clamped]);
+  }
+
+  setBusOn(id, on) {
+    const item = this.buses.get(String(id).padStart(2, '0'));
+    if (item) { item.on = Boolean(on); this.publish(); }
+    this.send(`/bus/${String(id).padStart(2, '0')}/mix/on`, [on ? 1 : 0]);
+  }
+
+  setBusFader(id, value) {
+    const item = this.buses.get(String(id).padStart(2, '0'));
+    const clamped = Math.max(0, Math.min(1, Number(value)));
+    if (item) { item.fader = clamped; this.publish(); }
+    this.send(`/bus/${String(id).padStart(2, '0')}/mix/fader`, [clamped]);
   }
 
   setMainOn(on) {

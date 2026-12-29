@@ -1940,3 +1940,6 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
 .con-slot { flex: 1.4 1 0; min-width: 80px; }
 .con-mute { min-width: 46px; min-height: 38px; border-radius: 10px; }
 .con-mute.off { background: var(--red); border-color: var(--red); color: #fff; }
+
+.con-tabs { padding: 0; }
+.con-tabs .seg { padding: 7px 12px; font-size: 13px; }

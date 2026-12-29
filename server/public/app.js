@@ -1524,6 +1524,7 @@ function updateNext() {
 /* ------------------------------------------------------------------ пульт X32 */
 
 let consoleState = null;
+let consoleTab = 'channels';
 
 async function consoleCmd(payload) {
   try {
@@ -1549,7 +1550,11 @@ function renderConsole() {
     list.innerHTML = '<div class="muted-text">Введите IP пульта и нажмите «Подключиться».</div>';
     return;
   }
-  const visible = data.channels.filter((channel) => channel.seen || channel.index <= 16);
+  const source = consoleTab === 'dcas' ? (data.dcas || []) : consoleTab === 'buses' ? (data.buses || []) : data.channels;
+  const prefix = consoleTab === 'dcas' ? 'dca_' : consoleTab === 'buses' ? 'bus_' : '';
+  const visible = consoleTab === 'channels'
+    ? source.filter((channel) => channel.seen || channel.index <= 16)
+    : source.slice(0, consoleTab === 'dcas' ? 8 : 16);
   list.innerHTML = '';
   visible.forEach((channel) => {
     const row = document.createElement('div');
@@ -1571,7 +1576,7 @@ function renderConsole() {
       const value = !channel.on;
       channel.on = value;
       renderConsole();
-      consoleCmd({ action: 'mute', channel: channel.id, value });
+      consoleCmd({ action: prefix + 'mute', channel: channel.id, value });
     });
 
     const fader = document.createElement('input');
@@ -1585,7 +1590,7 @@ function renderConsole() {
     fader.addEventListener('input', () => {
       channel.fader = Number(fader.value);
       clearTimeout(timer);
-      timer = setTimeout(() => consoleCmd({ action: 'fader', channel: channel.id, value: Number(fader.value) }), 60);
+      timer = setTimeout(() => consoleCmd({ action: prefix + 'fader', channel: channel.id, value: Number(fader.value) }), 60);
     });
 
     row.append(num, name, mute, fader);
@@ -3579,6 +3584,14 @@ function initLyrics() {
   $('#songUrl').addEventListener('keydown', (event) => {
     if (event.key === 'Enter') loadSong();
   });
+  $$('.con-tabs .seg').forEach((button) => {
+    button.addEventListener('click', () => {
+      consoleTab = button.dataset.con || 'channels';
+      $$('.con-tabs .seg').forEach((item) => item.classList.toggle('active', item === button));
+      renderConsole();
+    });
+  });
+
   const connectButton = $('#btnConConnect');
   if (connectButton) connectButton.addEventListener('click', connectConsole);
   const hostInput = $('#conHost');

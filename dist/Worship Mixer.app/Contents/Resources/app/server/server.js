@@ -946,6 +946,10 @@ const server = http.createServer(async (req, res) => {
     else if (action === 'fader') mixConsole.setChannelFader(channel, Number(body.value));
     else if (action === 'main_mute') mixConsole.setMainOn(Boolean(body.value));
     else if (action === 'main_fader') mixConsole.setMainFader(Number(body.value));
+    else if (action === 'dca_mute') mixConsole.setDcaOn(channel, Boolean(body.value));
+    else if (action === 'dca_fader') mixConsole.setDcaFader(channel, Number(body.value));
+    else if (action === 'bus_mute') mixConsole.setBusOn(channel, Boolean(body.value));
+    else if (action === 'bus_fader') mixConsole.setBusFader(channel, Number(body.value));
     else {
       sendJson(res, 400, { ok: false, error: 'unknown action' });
       return;
