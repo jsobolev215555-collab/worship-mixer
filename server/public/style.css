@@ -2006,3 +2006,62 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
   line-height: 1.5;
   margin-bottom: 8px;
 }
+
+/* полноэкранный эквалайзер */
+.eq-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  background: #080c12;
+}
+.eq-screen.hidden { display: none; }
+.eq-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.eq-title { flex: 1; font-size: 16px; font-weight: 700; }
+.eq-canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: block;
+  touch-action: none;
+}
+.eq-foot {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--line);
+  padding: 8px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-elev);
+}
+.eq-bands { display: flex; gap: 6px; flex-wrap: wrap; }
+.eq-band {
+  flex: 1 1 0;
+  min-width: 108px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.eq-band.active { border-color: var(--accent); color: var(--accent); }
+.eq-foot-row { display: flex; align-items: center; gap: 10px; }
+.eq-foot-row span { font-size: 12px; color: var(--text-dim); flex: 0 0 92px; }
+.eq-foot-row input[type="range"] { flex: 1; min-width: 0; }
+
+/* крупнее строки каналов, как в пультовых приложениях */
+.con-row { min-height: 56px; }
+.con-row .con-name { font-size: 15px; }
+.con-row .con-slot { min-height: 40px; }

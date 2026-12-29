@@ -1527,6 +1527,7 @@ let consoleState = null;
 let consoleTab = 'channels';
 let consoleSendChannel = '01';
 let consoleBank = 0;
+const X32_COLORS = ['#8b9bb0', '#22c55e', '#f59e0b', '#ef4444', '#a855f7', '#06b6d4', '#eab308', '#ec4899', '#64748b', '#84cc16', '#f97316', '#3b82f6', '#14b8a6', '#d946ef', '#f43f5e', '#0ea5e9'];
 
 async function consoleCmd(payload) {
   try {
@@ -1808,6 +1809,344 @@ function conSheetSection(parent, title, build) {
   parent.appendChild(section);
 }
 
+/* ---------------- полноэкранный эквалайзер ---------------- */
+
+let eqSession = null;
+
+function eqBandDefaults(band) {
+  return [100, 400, 1600, 6000][band - 1] || 1000;
+}
+
+function openEqFull(id) {
+  const channel = ((consoleState && consoleState.channels) || []).find((item) => item.id === id);
+  if (!channel) return;
+  const params = channel.params || {};
+  const val = (path, fallback) => (params[path] !== undefined ? Number(params[path]) : fallback);
+  eqSession = {
+    id,
+    name: channel.name || 'CH ' + id,
+    bands: [1, 2, 3, 4].map((band) => ({
+      band,
+      f: val(`eq/${band}/f`, eqBandDefaults(band)),
+      g: val(`eq/${band}/g`, 0),
+      q: val(`eq/${band}/q`, 1),
+    })),
+    lowCut: val('preamp/hpf', 80),
+    lowCutOn: Number(val('preamp/hpon', 0)) > 0,
+    active: 1,
+    drag: null,
+    pinch: null,
+  };
+  const title = $('#eqTitle');
+  if (title) title.textContent = 'EQ · ' + id + ' ' + eqSession.name;
+  const screen = $('#eqScreen');
+  if (!screen) return;
+  screen.classList.remove('hidden');
+  requestAnimationFrame(() => {
+    eqAttachCanvas();
+    eqLayout();
+    eqBuildFoot();
+    eqDraw();
+  });
+}
+
+function closeEqFull() {
+  const screen = $('#eqScreen');
+  if (screen) screen.classList.add('hidden');
+  eqSession = null;
+}
+
+function eqGeom() {
+  const canvas = $('#eqCanvas');
+  if (!canvas) return null;
+  const width = canvas.clientWidth || 800;
+  const height = canvas.clientHeight || 500;
+  const padding = { left: 46, right: 16, top: 16, bottom: 28 };
+  return {
+    canvas,
+    width,
+    height,
+    padding,
+    plotW: Math.max(40, width - padding.left - padding.right),
+    plotH: Math.max(40, height - padding.top - padding.bottom),
+    dbMax: 18,
+  };
+}
+
+function eqLayout() {
+  const geo = eqGeom();
+  if (!geo) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  geo.canvas.width = Math.round(geo.width * dpr);
+  geo.canvas.height = Math.round(geo.height * dpr);
+  const ctx = geo.canvas.getContext && geo.canvas.getContext('2d');
+  if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function eqDraw() {
+  if (!eqSession) return;
+  const geo = eqGeom();
+  if (!geo) return;
+  const ctx = geo.canvas.getContext && geo.canvas.getContext('2d');
+  if (!ctx) return;
+  const { width, height, padding, plotW, plotH, dbMax } = geo;
+
+  const xOf = (freq) => padding.left + (plotW * Math.log(Math.max(20, freq) / 20)) / Math.log(20000 / 20);
+  const yOf = (db) => padding.top + plotH / 2 - (Math.max(-dbMax, Math.min(dbMax, db)) / dbMax) * (plotH / 2);
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = '#080c12';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.font = '12px -apple-system, sans-serif';
+  ctx.textBaseline = 'middle';
+  for (const freq of EQ_FREQS) {
+    const x = xOf(freq);
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.moveTo(x, padding.top);
+    ctx.lineTo(x, padding.top + plotH);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.textAlign = 'center';
+    ctx.fillText(freq >= 1000 ? freq / 1000 + 'k' : String(freq), x, height - 12);
+  }
+  ctx.textAlign = 'left';
+  for (const db of EQ_GRID_DB) {
+    const y = yOf(db);
+    ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.moveTo(padding.left, y);
+    ctx.lineTo(padding.left + plotW, y);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText((db > 0 ? '+' : '') + db, 8, y);
+  }
+
+  const totalDb = (freq) => {
+    let sum = eqSession.lowCutOn ? eqHighPassDb(freq, eqSession.lowCut) : 0;
+    for (const band of eqSession.bands) sum += eqPeakDb(freq, band.f, band.g, band.q);
+    return sum;
+  };
+
+  ctx.beginPath();
+  for (let px = 0; px <= plotW; px += 1) {
+    const freq = 20 * Math.pow(20000 / 20, px / plotW);
+    const y = yOf(totalDb(freq));
+    const x = padding.left + px;
+    if (px === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#ffd54a';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  for (const band of eqSession.bands) {
+    const x = xOf(band.f);
+    const y = yOf(band.g);
+    const active = band.band === eqSession.active;
+    ctx.beginPath();
+    ctx.arc(x, y, active ? 16 : 13, 0, Math.PI * 2);
+    ctx.fillStyle = active ? 'rgba(255,213,74,0.22)' : 'rgba(8,12,18,0.85)';
+    ctx.fill();
+    ctx.strokeStyle = '#ffd54a';
+    ctx.lineWidth = active ? 3 : 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ffd54a';
+    ctx.font = 'bold 13px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(band.band), x, y + 1);
+  }
+}
+
+function eqFootUpdate() {
+  if (!eqSession) return;
+  $$('.eq-band').forEach((button) => {
+    button.classList.toggle('active', Number(button.dataset.band) === eqSession.active);
+  });
+  const qSlider = $('#eqQ');
+  if (qSlider) {
+    const band = eqSession.bands.find((item) => item.band === eqSession.active) || eqSession.bands[0];
+    qSlider.value = String(band.q);
+    const out = $('#eqQVal');
+    if (out) out.textContent = Number(band.q).toFixed(1);
+  }
+}
+
+function eqAttachCanvas() {
+  const canvas = $('#eqCanvas');
+  if (!canvas || canvas.dataset.bound) return;
+  canvas.dataset.bound = '1';
+  const pointers = new Map();
+
+  const local = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!eqSession) return;
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+    const point = local(event);
+    pointers.set(event.pointerId, point);
+    const geo = eqGeom();
+    if (!geo) return;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const band = eqSession.bands.find((item) => item.band === eqSession.active) || eqSession.bands[0];
+      eqSession.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, q: band.q };
+      eqSession.drag = null;
+      return;
+    }
+    const xOf = (freq) => geo.padding.left + (geo.plotW * Math.log(Math.max(20, freq) / 20)) / Math.log(20000 / 20);
+    const yOf = (db) => geo.padding.top + geo.plotH / 2 - (Math.max(-geo.dbMax, Math.min(geo.dbMax, db)) / geo.dbMax) * (geo.plotH / 2);
+    let best = null;
+    let bestDist = 40;
+    for (const band of eqSession.bands) {
+      const dist = Math.hypot(xOf(band.f) - point.x, yOf(band.g) - point.y);
+      if (dist < bestDist) { bestDist = dist; best = band; }
+    }
+    if (best) {
+      eqSession.active = best.band;
+      eqSession.drag = best;
+      eqFootUpdate();
+      eqDraw();
+    }
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (!eqSession) return;
+    const point = local(event);
+    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, point);
+    if (eqSession.pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const band = eqSession.bands.find((item) => item.band === eqSession.active);
+      if (band) {
+        band.q = Math.max(0.3, Math.min(10, eqSession.pinch.q * (eqSession.pinch.dist / dist)));
+        eqDraw();
+        eqFootUpdate();
+        eqUpdateChip();
+      }
+      return;
+    }
+    if (!eqSession.drag) return;
+    const geo = eqGeom();
+    if (!geo) return;
+    eqSession.drag.f = Math.max(20, Math.min(20000, Math.round(20 * Math.pow(1000, (point.x - geo.padding.left) / geo.plotW))));
+    eqSession.drag.g = Math.max(-15, Math.min(15, Math.round((((geo.padding.top + geo.plotH / 2) - point.y) / (geo.plotH / 2) * geo.dbMax) * 10) / 10));
+    eqDraw();
+    eqUpdateChip();
+  });
+
+  const release = (event) => {
+    if (!eqSession) return;
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) eqSession.pinch = null;
+    if (eqSession.drag) {
+      const band = eqSession.drag;
+      eqSession.drag = null;
+      consoleCmd({ action: 'param', channel: eqSession.id, path: `eq/${band.band}/f`, value: Math.round(band.f) });
+      consoleCmd({ action: 'param', channel: eqSession.id, path: `eq/${band.band}/g`, value: Math.round(band.g * 10) / 10 });
+      eqFootUpdate();
+    }
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+}
+
+function eqBuildFoot() {
+  if (!eqSession) return;
+  const foot = $('#eqFoot');
+  if (!foot) return;
+  foot.innerHTML = '';
+
+  const chips = document.createElement('div');
+  chips.className = 'eq-bands';
+  eqSession.bands.forEach((band) => {
+    const button = document.createElement('button');
+    button.className = 'eq-band';
+    button.dataset.band = String(band.band);
+    button.textContent = `${band.band} · ${Math.round(band.f)} Гц  ${band.g > 0 ? '+' : ''}${band.g.toFixed(1)} дБ`;
+    button.addEventListener('click', () => {
+      eqSession.active = band.band;
+      eqBuildFoot();
+      eqDraw();
+    });
+    chips.appendChild(button);
+  });
+  foot.appendChild(chips);
+
+  const qRow = document.createElement('div');
+  qRow.className = 'eq-foot-row';
+  const qLabel = document.createElement('span');
+  qLabel.textContent = 'Ширина (Q)';
+  const qSlider = document.createElement('input');
+  qSlider.type = 'range';
+  qSlider.id = 'eqQ';
+  qSlider.min = '0.3';
+  qSlider.max = '10';
+  qSlider.step = '0.1';
+  const qValue = document.createElement('span');
+  qValue.id = 'eqQVal';
+  qValue.className = 'eq-foot-row-value';
+  let timer = 0;
+  qSlider.addEventListener('input', () => {
+    const band = eqSession.bands.find((item) => item.band === eqSession.active);
+    if (!band) return;
+    band.q = Number(qSlider.value);
+    qValue.textContent = band.q.toFixed(1);
+    eqDraw();
+    eqUpdateChip();
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      consoleCmd({ action: 'param', channel: eqSession.id, path: `eq/${band.band}/q`, value: band.q });
+    }, 70);
+  });
+  qRow.append(qLabel, qSlider, qValue);
+  foot.appendChild(qRow);
+
+  const cutRow = document.createElement('div');
+  cutRow.className = 'eq-foot-row';
+  const cutLabel = document.createElement('span');
+  cutLabel.textContent = 'Low cut';
+  const cutBox = document.createElement('input');
+  cutBox.type = 'checkbox';
+  cutBox.checked = eqSession.lowCutOn;
+  cutBox.addEventListener('change', () => {
+    eqSession.lowCutOn = cutBox.checked;
+    eqDraw();
+    consoleCmd({ action: 'param', channel: eqSession.id, path: 'preamp/hpon', value: cutBox.checked ? 1 : 0 });
+  });
+  const cutFreq = document.createElement('input');
+  cutFreq.type = 'range';
+  cutFreq.min = '20';
+  cutFreq.max = '400';
+  cutFreq.step = '1';
+  cutFreq.value = String(eqSession.lowCut);
+  cutFreq.addEventListener('input', () => {
+    eqSession.lowCut = Number(cutFreq.value);
+    eqDraw();
+  });
+  cutFreq.addEventListener('change', () => {
+    consoleCmd({ action: 'param', channel: eqSession.id, path: 'preamp/hpf', value: Number(cutFreq.value) });
+  });
+  cutRow.append(cutLabel, cutBox, cutFreq);
+  foot.appendChild(cutRow);
+
+  eqFootUpdate();
+}
+
+function eqUpdateChip() {
+  if (!eqSession) return;
+  $$('.eq-band').forEach((button) => {
+    const band = eqSession.bands.find((item) => String(item.band) === button.dataset.band);
+    if (!band) return;
+    button.textContent = `${band.band} · ${Math.round(band.f)} Гц  ${band.g > 0 ? '+' : ''}${band.g.toFixed(1)} дБ`;
+    button.classList.toggle('active', band.band === eqSession.active);
+  });
+}
+
 function openChannelDetail(id) {
   const channel = ((consoleState && consoleState.channels) || []).find((item) => item.id === id);
   if (!channel) return;
@@ -1833,6 +2172,12 @@ function openChannelDetail(id) {
 
   conSheetSection(body, 'Эквалайзер', (box) => {
     conSheetToggle(box, 'Включён', id, 'eq/on', val('eq/on', 0));
+    const openButton = document.createElement('button');
+    openButton.className = 'ghost wide';
+    openButton.textContent = 'Открыть эквалайзер на весь экран';
+    openButton.addEventListener('click', () => openEqFull(id));
+    box.appendChild(openButton);
+    if (false) {
     const editor = buildEqEditor(box, id, params);
     for (let band = 1; band <= 4; band += 1) {
       const row = document.createElement('div');
@@ -1859,6 +2204,7 @@ function openChannelDetail(id) {
       });
       row.append(label, slider, out);
       box.appendChild(row);
+    }
     }
   });
 
@@ -1977,6 +2323,10 @@ function renderConsole() {
   visible.forEach((channel) => {
     const row = document.createElement('div');
     row.className = 'con-row';
+    const colorIndex = channel.params && channel.params['config/color'];
+    if (consoleTab === 'channels' && colorIndex !== undefined) {
+      row.style.borderLeft = '4px solid ' + X32_COLORS[Number(colorIndex) % X32_COLORS.length];
+    }
 
     const num = document.createElement('span');
     num.className = 'con-num';
@@ -4030,6 +4380,24 @@ function initLyrics() {
       $$('.con-tabs .seg').forEach((item) => item.classList.toggle('active', item === button));
       renderConsole();
     });
+  });
+
+  const eqClose = $('#eqClose');
+  if (eqClose) eqClose.addEventListener('click', closeEqFull);
+  const eqFlat = $('#eqFlat');
+  if (eqFlat) {
+    eqFlat.addEventListener('click', () => {
+      if (!eqSession) return;
+      eqSession.bands.forEach((band) => { band.g = 0; });
+      eqSession.bands.forEach((band) => {
+        consoleCmd({ action: 'param', channel: eqSession.id, path: `eq/${band.band}/g`, value: 0 });
+      });
+      eqDraw();
+      eqUpdateChip();
+    });
+  }
+  window.addEventListener('resize', () => {
+    if (eqSession) { eqLayout(); eqDraw(); }
   });
 
   const closeConSheet = $('#btnCloseConSheet');
