@@ -3268,6 +3268,8 @@ function transposeNote(note, semitones, useFlats) {
   const pitch = NOTE_PITCH[note];
   if (pitch === undefined) return note;
   const shifted = ((pitch + semitones) % 12 + 12) % 12;
+  if (shifted === 11 && sourceUsesH()) return 'H';
+  if (shifted === 10 && useFlats && sourceUsesH()) return 'B';
   return useFlats ? NOTE_FLAT[shifted] : NOTE_SHARP[shifted];
 }
 
@@ -3305,6 +3307,28 @@ function useFlats() {
   return /(^|[\s(])[A-H]b/.test(songRawText);
 }
 
+function sourceUsesH() {
+  return /(^|[\s(\/])H(?:[#b])?(?=[m7sda]|[\s\/),]|$)/.test(songRawText);
+}
+
+function isMinorSong() {
+  const match = songRawText.match(/(^|[\s(\/:])([A-H][#b]?)(m(?!aj|in))?(?=[\s\/),:;]|$)/);
+  if (!match) return false;
+  return Boolean(match[3]);
+}
+
+const FLAT_MAJOR = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb']);
+const FLAT_MINOR = new Set(['D', 'G', 'C', 'F', 'Bb', 'Eb']);
+
+function flatsForTarget() {
+  const select = $('#keySelect');
+  const target = select && select.value ? String(select.value) : '';
+  if (!target) return useFlats();
+  const minor = isMinorSong();
+  const flats = minor ? FLAT_MINOR.has(target) : FLAT_MAJOR.has(target);
+  return flats;
+}
+
 function restoreSongKey() {
   const select = $('#keySelect');
   const id = String(currentSongId || '');
@@ -3334,7 +3358,7 @@ function renderSong(text, title, artist, keepShift) {
   const box = $('#songText');
   box.innerHTML = '';
   const lines = String(songRawText).split(/\r?\n/);
-  const flats = useFlats();
+  const flats = flatsForTarget();
   for (const raw of lines) {
     const line = document.createElement('div');
     line.className = 'lyr-line';
