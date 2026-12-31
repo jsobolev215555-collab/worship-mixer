@@ -4438,6 +4438,7 @@ function attachServiceDrag(row) {
   row.addEventListener('pointerdown', (event) => {
     if (event.target.closest('.svc-btn')) return;
     startY = event.clientY;
+    try { row.setPointerCapture(event.pointerId); } catch { /* ignore */ }
     row.classList.add('drag-armed');
     row.addEventListener('pointermove', onMove);
     row.addEventListener('pointerup', finish);
@@ -4828,6 +4829,18 @@ function initLyrics() {
         ids.splice(index, 1);
         saveService(ids);
       }
+    });
+  }
+
+  const reorderButton = $('#btnReorderService');
+  if (reorderButton) {
+    reorderButton.addEventListener('click', () => {
+      const box = $('#serviceList');
+      if (!box) return;
+      const active = box.classList.toggle('reorder');
+      reorderButton.classList.toggle('on', active);
+      reorderButton.textContent = active ? 'Готово' : 'Переставить';
+      toast(active ? 'Тяните строки, чтобы поменять порядок' : 'Порядок сохранён');
     });
   }
 
