@@ -3840,11 +3840,44 @@ function bpmFromSceneName(name) {
 
 let bpmTouchedAt = 0;
 
+function songBpmOf(id) {
+  const map = settings.songBpm || {};
+  const value = Number(map[String(id || '')]);
+  return Number.isFinite(value) && value >= 20 && value <= 300 ? value : 0;
+}
+
+function saveSongBpm() {
+  const id = String(currentSongId || '');
+  if (!id) return;
+  const input = $('#bpmInput');
+  if (!input) return;
+  const value = Math.round(Number(input.value));
+  if (!Number.isFinite(value) || value < 20 || value > 300) return;
+  settings.songBpm = settings.songBpm || {};
+  settings.songBpm[id] = value;
+  saveSettings();
+}
+
+function applySongBpm() {
+  const input = $('#bpmInput');
+  if (!input) return;
+  const saved = songBpmOf(currentSongId);
+  if (saved) {
+    input.value = String(saved);
+    return;
+  }
+  if (state && state.connected) {
+    const tempo = Math.round(Number(state.song && state.song.tempo) || 0);
+    if (tempo >= 20 && tempo <= 300) input.value = String(tempo);
+  }
+}
+
 function syncBpmFromLive() {
   if (!state || !state.connected) return;
   const input = $('#bpmInput');
   if (!input) return;
   if (Date.now() - bpmTouchedAt < 1200) return;
+  if (songBpmOf(currentSongId)) return;
   const scene = sceneForSong(liveSongTitle());
   const sceneTempo = scene && Number(scene.tempo) >= 20 ? Math.round(Number(scene.tempo)) : 0;
   const tempo = sceneTempo || Math.round(Number(state.song && state.song.tempo) || 0);
@@ -4520,6 +4553,7 @@ function openLibrarySong(song) {
   renderSong(song.text, song.title, song.artist);
   currentSongId = String(song.id || '');
   updateServicePos();
+  applySongBpm();
   restoreSongKey();
   restoreAudioSync();
   lastUploadName = song.audioFile || lastUploadName;
@@ -4979,6 +5013,7 @@ function initLyrics() {
       if (bpm >= 20 && bpm <= 300) {
         $('#bpmInput').value = String(bpm);
         persistShared('worship.bpm', String(bpm));
+        saveSongBpm();
       }
     }
     vibrate(8);
@@ -4987,11 +5022,13 @@ function initLyrics() {
     const input = $('#bpmInput');
     input.value = String(Math.max(20, (Number(input.value) || 80) - 2));
     persistShared('worship.bpm', input.value);
+    saveSongBpm();
   });
   $('#btnFaster').addEventListener('click', () => {
     const input = $('#bpmInput');
     input.value = String(Math.min(300, (Number(input.value) || 80) + 2));
     persistShared('worship.bpm', input.value);
+    saveSongBpm();
   });
   $('#btnTop').addEventListener('click', () => {
     $('#lyricsBody').scrollTop = 0;
@@ -4999,6 +5036,7 @@ function initLyrics() {
   });
   $('#bpmInput').addEventListener('change', () => {
     persistShared('worship.bpm', $('#bpmInput').value);
+    saveSongBpm();
   });
   $('#timeSig').addEventListener('change', () => {
     persistShared('worship.timesig', $('#timeSig').value);
