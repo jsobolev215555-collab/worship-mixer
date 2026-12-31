@@ -4384,74 +4384,6 @@ function renderSvcAddList() {
   });
 }
 
-let serviceDragMoved = false;
-
-function attachServiceDrag(row) {
-  let startY = 0;
-  let armed = false;
-  let moved = false;
-  let pressTimer = 0;
-
-  const onMove = (event) => {
-    if (!armed) return;
-    const dy = event.clientY - startY;
-    if (!moved && Math.abs(dy) < 6) return;
-    moved = true;
-    const list = $('#serviceList');
-    if (!list) return;
-    const items = [...list.querySelectorAll('.svc-item')];
-    const index = items.indexOf(row);
-    const height = row.offsetHeight || 48;
-    const rect = row.getBoundingClientRect();
-    const next = items[index + 1];
-    const prev = items[index - 1];
-    if (next && rect.bottom > next.getBoundingClientRect().bottom - height * 0.3) {
-      list.insertBefore(next, row);
-    } else if (prev && rect.top < prev.getBoundingClientRect().top + height * 0.3) {
-      list.insertBefore(row, prev);
-    }
-  };
-
-  const finish = () => {
-    clearTimeout(pressTimer);
-    row.classList.remove('dragging');
-    row.classList.remove('drag-armed');
-    if (moved) {
-      serviceDragMoved = true;
-      const order = [...$('#serviceList').querySelectorAll('.svc-item')].map((el) => el.dataset.id);
-      saveService(order);
-    }
-    armed = false;
-    moved = false;
-    row.removeEventListener('pointermove', onMove);
-    row.removeEventListener('pointerup', finish);
-    row.removeEventListener('pointercancel', finish);
-  };
-
-  const arm = () => {
-    armed = true;
-    moved = false;
-    row.classList.add('dragging');
-    if (navigator.vibrate) navigator.vibrate(15);
-  };
-
-  row.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.svc-btn')) return;
-    startY = event.clientY;
-    try { row.setPointerCapture(event.pointerId); } catch { /* ignore */ }
-    row.classList.add('drag-armed');
-    row.addEventListener('pointermove', onMove);
-    row.addEventListener('pointerup', finish);
-    row.addEventListener('pointercancel', finish);
-    if (event.target.closest('.svc-grip')) {
-      arm();
-    } else {
-      clearTimeout(pressTimer);
-      pressTimer = setTimeout(arm, 350);
-    }
-  });
-}
-
 function renderService() {
   const box = $('#serviceList');
   if (!box) return;
@@ -4467,11 +4399,6 @@ function renderService() {
     row.className = 'svc-item';
     row.dataset.id = String(id);
 
-    const grip = document.createElement('span');
-    grip.className = 'svc-grip';
-    grip.textContent = '⋮⋮';
-    grip.title = 'Тянуть, чтобы переместить';
-
     const num = document.createElement('span');
     num.className = 'svc-num';
     num.textContent = String(index + 1);
@@ -4480,33 +4407,31 @@ function renderService() {
     name.className = 'svc-name';
     name.textContent = song ? (song.title || 'Без названия') : '(песни нет в библиотеке)';
     name.addEventListener('click', () => {
-      if (serviceDragMoved) { serviceDragMoved = false; return; }
       if (!song) { toast('Песни нет в библиотеке'); return; }
       openLibrarySong(song);
       $$('.lyr-panel').forEach((item) => item.classList.remove('open'));
       $$('.lyr-tab').forEach((item) => item.classList.remove('active'));
     });
 
-    const up = document.createElement('button');
-    up.className = 'svc-btn';
-    up.dataset.action = 'up';
-    up.textContent = '↑';
-    up.title = 'Выше';
+    const actions = document.createElement('div');
+    actions.className = 'svc-actions';
+    const makeButton = (action, label, title) => {
+      const button = document.createElement('button');
+      button.className = 'svc-btn';
+      button.dataset.action = action;
+      button.textContent = label;
+      button.title = title;
+      return button;
+    };
+    actions.append(
+      makeButton('top', '⇈', 'В начало'),
+      makeButton('up', '↑', 'Выше'),
+      makeButton('down', '↓', 'Ниже'),
+      makeButton('bottom', '⇊', 'В конец'),
+      makeButton('del', '✕', 'Убрать из списка'),
+    );
 
-    const down = document.createElement('button');
-    down.className = 'svc-btn';
-    down.dataset.action = 'down';
-    down.textContent = '↓';
-    down.title = 'Ниже';
-
-    const del = document.createElement('button');
-    del.className = 'svc-btn';
-    del.dataset.action = 'del';
-    del.textContent = '✕';
-    del.title = 'Убрать из списка';
-
-    row.append(grip, num, name, up, down, del);
-    attachServiceDrag(row);
+    row.append(num, name, actions);
     box.appendChild(row);
   });
 }
@@ -4825,22 +4750,15 @@ function initLyrics() {
       const action = button.dataset.action;
       if (action === 'up') moveService(index, -1);
       else if (action === 'down') moveService(index, 1);
-      else if (action === 'del') {
+      else if (action === 'top' || action === 'bottom') {
+        const [moved] = ids.splice(index, 1);
+        if (action === 'top') ids.unshift(moved);
+        else ids.push(moved);
+        saveService(ids);
+      } else if (action === 'del') {
         ids.splice(index, 1);
         saveService(ids);
       }
-    });
-  }
-
-  const reorderButton = $('#btnReorderService');
-  if (reorderButton) {
-    reorderButton.addEventListener('click', () => {
-      const box = $('#serviceList');
-      if (!box) return;
-      const active = box.classList.toggle('reorder');
-      reorderButton.classList.toggle('on', active);
-      reorderButton.textContent = active ? 'Готово' : 'Переставить';
-      toast(active ? 'Тяните строки, чтобы поменять порядок' : 'Порядок сохранён');
     });
   }
 

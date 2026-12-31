@@ -2202,3 +2202,9 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
 /* режим перестановки: тянем за любое место строки */
 #serviceList.reorder .svc-item { touch-action: none; }
 #serviceList.reorder .svc-item { cursor: grab; }
+
+/* кнопки перестановки в списке служения */
+.svc-item { flex-wrap: wrap; }
+.svc-name { flex: 1 1 140px; }
+.svc-actions { display: flex; gap: 2px; margin-left: auto; }
+.svc-actions .svc-btn { min-width: 34px; min-height: 40px; font-size: 15px; }
