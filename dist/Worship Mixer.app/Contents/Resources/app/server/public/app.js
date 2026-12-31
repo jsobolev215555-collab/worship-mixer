@@ -2874,6 +2874,8 @@ function scheduleServiceMode() {
   exitServiceMode();
   if (currentView !== 'lyrics') return;
   if (Number(settings.svcIdle) === 0) return;
+  // пока открыта любая панель настроек (в т.ч. «Служение») — не прячем шапку
+  if (document.querySelector('.lyr-panel.open')) return;
   svcModeTimer = setTimeout(() => {
     if (currentView === 'lyrics') document.body.classList.add('svc-mode');
   }, idleDelay());
@@ -4386,19 +4388,20 @@ let serviceDragMoved = false;
 
 function attachServiceDrag(row) {
   let startY = 0;
-  let active = false;
-  let dragging = false;
+  let armed = false;
+  let moved = false;
+  let pressTimer = 0;
 
   const onMove = (event) => {
-    if (!active) return;
+    if (!armed) return;
     const dy = event.clientY - startY;
-    if (!dragging && Math.abs(dy) < 10) return;
-    if (!dragging) { dragging = true; row.classList.add('dragging'); }
+    if (!moved && Math.abs(dy) < 6) return;
+    moved = true;
     const list = $('#serviceList');
     if (!list) return;
     const items = [...list.querySelectorAll('.svc-item')];
     const index = items.indexOf(row);
-    const height = row.offsetHeight || 44;
+    const height = row.offsetHeight || 48;
     const rect = row.getBoundingClientRect();
     const next = items[index + 1];
     const prev = items[index - 1];
@@ -4409,32 +4412,42 @@ function attachServiceDrag(row) {
     }
   };
 
-  const onUp = () => {
+  const finish = () => {
+    clearTimeout(pressTimer);
     row.classList.remove('dragging');
-    if (dragging) {
+    row.classList.remove('drag-armed');
+    if (moved) {
       serviceDragMoved = true;
       const order = [...$('#serviceList').querySelectorAll('.svc-item')].map((el) => el.dataset.id);
       saveService(order);
     }
-    active = false;
-    dragging = false;
+    armed = false;
+    moved = false;
     row.removeEventListener('pointermove', onMove);
-    row.removeEventListener('pointerup', onUp);
-    row.removeEventListener('pointercancel', onUp);
+    row.removeEventListener('pointerup', finish);
+    row.removeEventListener('pointercancel', finish);
   };
 
-  const grip = row.querySelector('.svc-grip');
-  if (!grip) return;
-  grip.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    try { grip.setPointerCapture(event.pointerId); } catch { /* ignore */ }
-    active = true;
-    dragging = false;
+  const arm = () => {
+    armed = true;
+    moved = false;
+    row.classList.add('dragging');
+    if (navigator.vibrate) navigator.vibrate(15);
+  };
+
+  row.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.svc-btn')) return;
     startY = event.clientY;
     row.classList.add('drag-armed');
     row.addEventListener('pointermove', onMove);
-    row.addEventListener('pointerup', onUp);
-    row.addEventListener('pointercancel', onUp);
+    row.addEventListener('pointerup', finish);
+    row.addEventListener('pointercancel', finish);
+    if (event.target.closest('.svc-grip')) {
+      arm();
+    } else {
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(arm, 350);
+    }
   });
 }
 
@@ -4753,7 +4766,11 @@ function initLyrics() {
     });
   }
 
-  document.addEventListener('pointerdown', scheduleServiceMode, { passive: true });
+  document.addEventListener('pointerdown', (event) => {
+    // касание в списке служения не должно менять режим (иначе список «прыгает»)
+    if (event.target && event.target.closest && event.target.closest('#serviceList')) return;
+    scheduleServiceMode();
+  }, { passive: true });
   document.addEventListener('keydown', scheduleServiceMode);
   scheduleServiceMode();
 

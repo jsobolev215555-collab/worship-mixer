@@ -2176,3 +2176,6 @@ body.svc-mode .lyr-bar { padding-top: 6px; }
   user-select: none;
 }
 .svc-item.drag-armed { border-color: var(--accent); }
+
+.svc-grip { flex: 0 0 34px; text-align: center; padding: 10px 2px; font-size: 16px; }
+.svc-item.dragging { border-color: var(--accent); background: var(--bg-elev); }
