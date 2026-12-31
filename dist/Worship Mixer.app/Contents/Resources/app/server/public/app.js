@@ -108,7 +108,14 @@ function applySharedSetting(key, value) {
       if (sel) { sel.value = value; sel.dispatchEvent(new Event('change')); }
     } else if (key === 'worship-mixer.settings') {
       try {
-        Object.assign(settings, JSON.parse(value));
+        const parsed = JSON.parse(value);
+        const keepService = Date.now() - serviceLocalAt < 1500 && Array.isArray(settings.service);
+        const localService = keepService ? settings.service : null;
+        Object.assign(settings, parsed);
+        if (keepService && localService) {
+          settings.service = localService;
+          renderService();
+        }
         applyLyricsSize();
       } catch { /* ignore */ }
     }
@@ -4310,7 +4317,10 @@ function serviceIds() {
   return Array.isArray(settings.service) ? settings.service.slice() : [];
 }
 
+let serviceLocalAt = 0;
+
 function saveService(ids) {
+  serviceLocalAt = Date.now();
   settings.service = ids;
   saveSettings();
   renderService();
@@ -4413,11 +4423,15 @@ function attachServiceDrag(row) {
     row.removeEventListener('pointercancel', onUp);
   };
 
-  row.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.svc-btn')) return;
+  const grip = row.querySelector('.svc-grip');
+  if (!grip) return;
+  grip.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    try { grip.setPointerCapture(event.pointerId); } catch { /* ignore */ }
     active = true;
     dragging = false;
     startY = event.clientY;
+    row.classList.add('drag-armed');
     row.addEventListener('pointermove', onMove);
     row.addEventListener('pointerup', onUp);
     row.addEventListener('pointercancel', onUp);
@@ -4439,6 +4453,11 @@ function renderService() {
     row.className = 'svc-item';
     row.dataset.id = String(id);
 
+    const grip = document.createElement('span');
+    grip.className = 'svc-grip';
+    grip.textContent = '⋮⋮';
+    grip.title = 'Тянуть, чтобы переместить';
+
     const num = document.createElement('span');
     num.className = 'svc-num';
     num.textContent = String(index + 1);
@@ -4456,27 +4475,23 @@ function renderService() {
 
     const up = document.createElement('button');
     up.className = 'svc-btn';
+    up.dataset.action = 'up';
     up.textContent = '↑';
     up.title = 'Выше';
-    up.addEventListener('click', () => moveService(index, -1));
 
     const down = document.createElement('button');
     down.className = 'svc-btn';
+    down.dataset.action = 'down';
     down.textContent = '↓';
     down.title = 'Ниже';
-    down.addEventListener('click', () => moveService(index, 1));
 
     const del = document.createElement('button');
     del.className = 'svc-btn';
+    del.dataset.action = 'del';
     del.textContent = '✕';
     del.title = 'Убрать из списка';
-    del.addEventListener('click', () => {
-      const list = serviceIds();
-      list.splice(index, 1);
-      saveService(list);
-    });
 
-    row.append(num, name, up, down, del);
+    row.append(grip, num, name, up, down, del);
     attachServiceDrag(row);
     box.appendChild(row);
   });
@@ -4775,6 +4790,28 @@ function initLyrics() {
       svcTimer = setTimeout(renderSvcAddList, 120);
     });
     renderSvcAddList();
+  }
+
+  const serviceBox = $('#serviceList');
+  if (serviceBox && !serviceBox.dataset.bound) {
+    serviceBox.dataset.bound = '1';
+    serviceBox.addEventListener('click', (event) => {
+      const button = event.target.closest('.svc-btn');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const row = button.closest('.svc-item');
+      const ids = serviceIds();
+      const index = ids.findIndex((id) => String(id) === String(row && row.dataset.id));
+      if (index < 0) return;
+      const action = button.dataset.action;
+      if (action === 'up') moveService(index, -1);
+      else if (action === 'down') moveService(index, 1);
+      else if (action === 'del') {
+        ids.splice(index, 1);
+        saveService(ids);
+      }
+    });
   }
 
   const clearService = $('#btnClearService');
